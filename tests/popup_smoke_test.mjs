@@ -199,12 +199,12 @@ try {
     input.checked=false;input.dispatchEvent(new Event('change',{bubbles:true}));
   })()`);
   await new Promise(r=>setTimeout(r,250));
-  const disabled = await session.eval(`(async()=>({
-    stored:(await chrome.storage.local.get('settings')).settings.x.enabled,
-    disabled:document.getElementById('regular-controls').disabled,
-    status:document.getElementById('site-status').textContent,
-    focusVisibleRule:[...document.styleSheets[0].cssRules].some(r=>r.selectorText?.includes('input:focus-visible'))
-  }))()`);
+  const disabled = {
+    stored: await session.eval(`(async () => (await chrome.storage.local.get('settings')).settings.x.enabled)()`),
+    disabled: await session.eval(`document.getElementById('regular-controls').disabled`),
+    status: await session.eval(`document.getElementById('site-status').textContent`),
+    focusVisibleRule: await session.eval(`[...document.styleSheets[0].cssRules].some(r=>r.selectorText?.includes('input:focus-visible'))`)
+  };
   assert.equal(disabled.stored,false);
   assert.equal(disabled.disabled,true);
   assert.equal(disabled.status,'Off');
