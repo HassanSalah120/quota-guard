@@ -104,3 +104,12 @@ kbd { font: inherit; padding: 1px 4px; border: 1px solid #434b58; border-radius:
 @media (prefers-reduced-motion: reduce) { *, *::after { transition: none !important; } }
 .site-tabs{grid-template-columns:1.35fr .45fr 1fr 1.2fr .9fr .7fr}.site-tabs button{font-size:12px}
 #quality-retry{margin-top:8px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--accent);padding:7px 10px}
+.diagnostics-panel { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.diagnostics-panel h2 { font-size: 11px; font-weight: 550; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 8px; }
+.diagnostic-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px; }
+.diagnostic-grid > div { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-size: 11px; }
+.diag-label { display: block; font-size: 9px; color: var(--muted); margin-bottom: 2px; }
+.diagnostic-grid strong { display: block; font-size: 11px; color: var(--text); font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.secondary-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); font-size: 11px; padding: 6px 10px; cursor: pointer; transition: background 0.15s, border-color 0.15s; }
+.secondary-button:hover { background: #323842; border-color: #555e6c; }
+.secondary-button:active { background: #282d35; }

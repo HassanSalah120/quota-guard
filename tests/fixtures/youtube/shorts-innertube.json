@@ -1,0 +1,35 @@
+{
+  "streamingData": {
+    "formats": [
+      {
+        "itag": 18,
+        "width": 360,
+        "height": 640,
+        "qualityLabel": "360p",
+        "url": "https://googlevideo.com/videoplayback?itag=18"
+      }
+    ],
+    "adaptiveFormats": [
+      {
+        "itag": 134,
+        "width": 360,
+        "height": 640,
+        "qualityLabel": "360p",
+        "url": "https://googlevideo.com/videoplayback?itag=134"
+      },
+      {
+        "itag": 136,
+        "width": 720,
+        "height": 1280,
+        "qualityLabel": "720p",
+        "url": "https://googlevideo.com/videoplayback?itag=136"
+      },
+      {
+        "itag": 140,
+        "mimeType": "audio/mp4",
+        "bitrate": 128000,
+        "url": "https://googlevideo.com/videoplayback?itag=140"
+      }
+    ]
+  }
+}

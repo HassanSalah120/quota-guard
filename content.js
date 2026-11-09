@@ -36,6 +36,7 @@
     const root = document.documentElement;
     if (root) {
       root.setAttribute('data-qg-site', SITE);
+      root.setAttribute('data-qg-surface', globalThis.QuotaGuardCapabilities ? QuotaGuardCapabilities.detectSurface(SITE, location.pathname) : 'default');
       root.setAttribute('data-qg-autoplay', protect() ? 'block' : 'allow');
       root.setAttribute('data-qg-preload', supportsPlaybackControls && settingsLoaded && settings.enabled && settings.preventPreload ? 'block' : 'allow');
       root.setAttribute('data-qg-enabled', settingsLoaded && settings.enabled && !settings.strictBlock ? 'yes' : 'no');
@@ -52,12 +53,29 @@
     chrome.runtime.sendMessage({type: 'qg-stat', field}).catch(() => {});
   }
   function recordBlocked(video) {
-    if (isVideoElement(video) && protect()) recordOnce(video, blockedSources, 'autoplaysBlocked');
+    if (isVideoElement(video) && protect()) {
+      recordOnce(video, blockedSources, 'autoplaysBlocked');
+      globalThis.QuotaGuardDiagnostics?.recordEvent({
+        platform: SITE,
+        surface: globalThis.QuotaGuardCapabilities ? QuotaGuardCapabilities.detectSurface(SITE, location.pathname) : 'default',
+        operation: 'autoplay_block',
+        outcome: 'success',
+        reasonCode: 'AUTOPLAY_PREVENTED'
+      }).catch(() => {});
+    }
   }
 
   document.addEventListener('qg-cap-applied', event => {
     if (!settings.enabled || settings.strictBlock) return;
     const q = event.detail?.quality || settings.quality;
+    globalThis.QuotaGuardDiagnostics?.recordEvent({
+      platform: SITE,
+      surface: globalThis.QuotaGuardCapabilities ? QuotaGuardCapabilities.detectSurface(SITE, location.pathname) : 'default',
+      operation: 'manifest_filter',
+      outcome: 'success',
+      reasonCode: 'CAP_APPLIED',
+      details: { requested: settings.quality, selected: q }
+    }).catch(() => {});
     const video = activeVideo || [...document.querySelectorAll('video')].find(v => QuotaGuardPlayer.visible(v));
     if (video && !video.paused && video.videoWidth > 0) verifyStreamResolution(video);
     else if (video) showPillBadge(video, q === 'audio' ? 'Audio requested' : `${q}p offered`);
@@ -330,11 +348,57 @@
   // Four sites retain response filtering; Twitch/Kick use a scoped adapter.
   // Neither path drives Facebook Reel navigation or Close controls.
   function playbackStatus(video) {
-    const enforcement=coordinator?.status(video);
+    const enforcement = coordinator?.status(video);
+    const surface = globalThis.QuotaGuardCapabilities ? QuotaGuardCapabilities.detectSurface(SITE, location.pathname) : 'default';
+    const dims = video?.videoWidth && video?.videoHeight ? { width: video.videoWidth, height: video.videoHeight } : null;
+    const media = mediaSizeFor(video);
+
+    if (globalThis.QuotaGuardPlaybackState) {
+      const resolved = QuotaGuardPlaybackState.resolveState({
+        site: SITE,
+        surface,
+        settings,
+        videoDimensions: dims,
+        hasVideo: !!(video && video.isConnected),
+        isPaused: !!video?.paused,
+        mediaSize: media,
+        enforcement
+      });
+
+      return {
+        site: SITE,
+        surface,
+        enabled: settings.enabled,
+        strictBlock: settings.strictBlock,
+        requestedQuality: settings.quality,
+        ...(enforcement ? { enforcement, availableQualities: enforcement.available, selectedRendition: enforcement.selected } : {}),
+        actualDimensions: dims,
+        actualResolution: resolved.actualResolution,
+        measurement: {
+          bufferedAvailable: media?.kind === 'buffered',
+          networkBytesAvailable: false,
+          fullSizeAvailable: !streamingSite && media?.kind === 'total'
+        },
+        state: resolved.state,
+        headline: resolved.headline,
+        summary: resolved.summary,
+        detail: resolved.detail,
+        compliance: resolved.compliance,
+        pillBadge: resolved.pillBadge,
+        quality: resolved.actualResolution
+          ? (resolved.state === 'verified' ? `${resolved.actualResolution}p · Within target` :
+             (resolved.state === 'above' ? `${resolved.actualResolution}p · Above target` :
+              (resolved.state === 'default' ? `${resolved.actualResolution}p · Site default` :
+               (resolved.state === 'requested' ? `Audio requested; video is still ${resolved.actualResolution}p` : `${resolved.actualResolution}p`))))
+          : resolved.summary,
+        mediaSize: media
+      };
+    }
+
     const base = {site: SITE, enabled: settings.enabled, strictBlock: settings.strictBlock, requestedQuality: settings.quality,
       ...(enforcement?{enforcement,availableQualities:enforcement.available,selectedRendition:enforcement.selected}:{}),
-      actualDimensions:video?.videoWidth && video?.videoHeight?{width:video.videoWidth,height:video.videoHeight}:null,
-      measurement:{bufferedAvailable:mediaSizeFor(video)?.kind==='buffered',networkBytesAvailable:false,fullSizeAvailable:!streamingSite && mediaSizeFor(video)?.kind==='total'}};
+      actualDimensions:dims,
+      measurement:{bufferedAvailable:media?.kind==='buffered',networkBytesAvailable:false,fullSizeAvailable:!streamingSite && media?.kind==='total'}};
     if (!settings.enabled) return {...base, state: 'off', quality: 'Data saving is off'};
     if (settings.strictBlock) return {...base, state: 'blocked', quality: 'Video requests are blocked'};
     if (!video || !video.isConnected) return {...base, state: 'ready', quality: 'Play a video to check its quality'};
@@ -349,7 +413,7 @@
     if (settings.quality === 'auto') return {...base, state: 'default', actualResolution: resolution, quality: `${resolution}p · Site default`};
     const withinTarget = resolution <= Number(settings.quality);
     return {...base, state: withinTarget ? 'verified' : 'above', actualResolution: resolution,
-      mediaSize: mediaSizeFor(video),
+      mediaSize: media,
       quality: withinTarget ? `${resolution}p · Within target` : `${resolution}p · Above target`};
   }
   function mediaSizeFor(video) {

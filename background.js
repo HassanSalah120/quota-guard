@@ -1,4 +1,7 @@
 importScripts('settings.js');
+importScripts('core/capabilities.js');
+importScripts('core/playback-state.js');
+importScripts('runtime/diagnostic-manager.js');
 importScripts('media-settings.js');
 importScripts('media-worker.js');
 

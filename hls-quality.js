@@ -51,4 +51,7 @@
     return {text: result, changed: true, selected: picked.pixels, available: videoVariants.length};
   }
   root.QuotaGuardHls = {parseVariants, limit};
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = root.QuotaGuardHls;
+  }
 })(globalThis);

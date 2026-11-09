@@ -1,0 +1,10 @@
+{
+  "data": {
+    "video": {
+      "id": "1001",
+      "dash_manifest": "<MPD><Period><AdaptationSet mimeType=\"video/mp4\"><Representation id=\"sd\" bandwidth=\"400000\" width=\"640\" height=\"360\" FBQualityLabel=\"360p\"/><Representation id=\"hd\" bandwidth=\"1800000\" width=\"1280\" height=\"720\" FBQualityLabel=\"720p\"/></AdaptationSet><AdaptationSet mimeType=\"audio/mp4\"><Representation id=\"audio_1\" bandwidth=\"128000\"/></AdaptationSet></Period></MPD>",
+      "playable_url": "https://video.xx.fbcdn.net/v/sd_sample.mp4",
+      "playable_url_quality_hd": "https://video.xx.fbcdn.net/v/hd_sample.mp4"
+    }
+  }
+}

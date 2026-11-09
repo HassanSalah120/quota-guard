@@ -1,0 +1,51 @@
+{
+  "streamingData": {
+    "expiresInSeconds": "21540",
+    "formats": [
+      {
+        "itag": 18,
+        "mimeType": "video/mp4; codecs=\"avc1.42001E, mp4a.40.2\"",
+        "bitrate": 600000,
+        "width": 640,
+        "height": 360,
+        "qualityLabel": "360p",
+        "url": "https://googlevideo.com/videoplayback?itag=18"
+      },
+      {
+        "itag": 22,
+        "mimeType": "video/mp4; codecs=\"avc1.64001F, mp4a.40.2\"",
+        "bitrate": 1800000,
+        "width": 1280,
+        "height": 720,
+        "qualityLabel": "720p",
+        "url": "https://googlevideo.com/videoplayback?itag=22"
+      }
+    ],
+    "adaptiveFormats": [
+      {
+        "itag": 134,
+        "mimeType": "video/mp4; codecs=\"avc1.4d401e\"",
+        "bitrate": 300000,
+        "width": 640,
+        "height": 360,
+        "qualityLabel": "360p",
+        "url": "https://googlevideo.com/videoplayback?itag=134"
+      },
+      {
+        "itag": 136,
+        "mimeType": "video/mp4; codecs=\"avc1.4d401f\"",
+        "bitrate": 1000000,
+        "width": 1280,
+        "height": 720,
+        "qualityLabel": "720p",
+        "url": "https://googlevideo.com/videoplayback?itag=136"
+      },
+      {
+        "itag": 140,
+        "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+        "bitrate": 128000,
+        "url": "https://googlevideo.com/videoplayback?itag=140"
+      }
+    ]
+  }
+}

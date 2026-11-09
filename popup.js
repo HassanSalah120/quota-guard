@@ -23,7 +23,7 @@
     kick:'Available qualities depend on the broadcast. Preload is a request; worker buffering may continue. Background listening stays on by default.',
     youtube: 'Audio only applies to intercepted player responses. Reload the video after changing this mode.'
   };
-  function text(id, value) { if ($(id).textContent !== String(value)) $(id).textContent = value; }
+  function text(id, value) { const el = $(id); if (el && el.textContent !== String(value)) el.textContent = value; }
   function setStatus(state, title, detail, reading = {}) {
     const audioOption=$('quality').querySelector('option[value="audio"]');
     if(audioOption && QuotaGuard.CAPABILITIES[active].qualityAdapter==='native')audioOption.disabled=!reading.availableQualities?.some(option=>option.value==='audio');
@@ -50,6 +50,16 @@
     text('media-label', media?.kind === 'buffered' || QuotaGuard.CAPABILITIES[active].qualityAdapter==='native' ? 'Buffered media' : 'Video size');
     text('media-value', media ? QuotaGuardQuality.formatMediaBytes(media.bytes) : 'Not reported');
     $('media-value').title = detail;
+
+    // Update playback diagnostics section
+    const surfaceName = reading.surface || (globalThis.QuotaGuardCapabilities ? QuotaGuardCapabilities.detectSurface(active, '') : 'Default');
+    text('diag-surface', surfaceName.charAt(0).toUpperCase() + surfaceName.slice(1).replace(/_/g, ' '));
+    text('diag-intervention', ({
+      verified: 'Capped', above: reading.fallbackLowest ? 'Lowest stream' : 'Above target',
+      requested: 'Audio only', off: 'None', blocked: 'Blocked', default: 'Site default'
+    })[state] || 'Ready');
+    text('diag-compliance', state === 'verified' || state === 'default' || state === 'off' ? 'Compliant' : (state === 'above' ? 'Non-compliant' : 'Pending'));
+    text('diag-message', reading.detail || detail || 'No active playback issues observed.');
   }
   function saveStatus(message, error = false) {
     text('saved', message);
@@ -166,6 +176,18 @@
     });
   }
   $('quality-retry').addEventListener('click',async()=>{try{const [tab]=await chrome.tabs.query({active:true,currentWindow:true});await chrome.tabs.sendMessage(tab.id,{type:'qg-quality-retry'});await verify();}catch(error){saveStatus(error.message,true);}});
+  $('copy-diagnostics')?.addEventListener('click', async () => {
+    try {
+      const json = globalThis.QuotaGuardDiagnostics
+        ? await QuotaGuardDiagnostics.exportRedactedJSON()
+        : JSON.stringify({ generator: 'QuotaGuard', version: '1.5.0', events: [] }, null, 2);
+      await navigator.clipboard.writeText(json);
+      text('copy-diagnostics', 'Copied to clipboard!');
+      setTimeout(() => text('copy-diagnostics', 'Copy redacted diagnostics'), 2500);
+    } catch {
+      text('copy-diagnostics', 'Copy failed');
+    }
+  });
   $('media-tools').addEventListener('click', () => { chrome.windows.getCurrent().then(window => chrome.sidePanel.open({windowId: window.id})).catch(error => saveStatus(error.message, true)); });
   $('native-settings').addEventListener('click', () => {
     const urls = {

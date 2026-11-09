@@ -1,0 +1,27 @@
+{
+  "item_list": [
+    {
+      "id": "710001",
+      "video": {
+        "bitrateInfo": [
+          {
+            "GearName": "lower_540_0",
+            "Bitrate": 450000,
+            "QualityType": 20,
+            "PlayAddr": {
+              "UrlList": ["https://v16.tiktokcdn.com/play_540.mp4"]
+            }
+          },
+          {
+            "GearName": "normal_720_0",
+            "Bitrate": 1200000,
+            "QualityType": 30,
+            "PlayAddr": {
+              "UrlList": ["https://v16.tiktokcdn.com/play_720.mp4"]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

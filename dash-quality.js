@@ -139,4 +139,7 @@
   }
 
   root.QuotaGuardDash = { parseRepresentations, limitDash };
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = root.QuotaGuardDash;
+  }
 })(globalThis);

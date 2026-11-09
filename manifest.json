@@ -95,6 +95,9 @@
       ],
       "js": [
         "settings.js",
+        "core/capabilities.js",
+        "core/playback-state.js",
+        "runtime/diagnostic-manager.js",
         "quality.js",
         "youtube-quality.js",
         "tiktok-quality.js",
@@ -119,6 +122,9 @@
       ],
       "js": [
         "settings.js",
+        "core/capabilities.js",
+        "core/playback-state.js",
+        "runtime/diagnostic-manager.js",
         "quality.js",
         "player-quality.js",
         "stream-quality.js",

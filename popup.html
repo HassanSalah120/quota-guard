@@ -6,6 +6,9 @@
   <title>QuotaGuard</title>
   <link rel="stylesheet" href="popup.css">
   <script src="settings.js" defer></script>
+  <script src="core/capabilities.js" defer></script>
+  <script src="core/playback-state.js" defer></script>
+  <script src="runtime/diagnostic-manager.js" defer></script>
   <script src="quality.js" defer></script>
   <script src="popup.js" defer></script>
 </head>
@@ -63,6 +66,17 @@
             <p class="help">Counts for this site since v1.3. Data saved is not measured.</p>
             <p class="help" id="stream-explanation">No active video reading yet.</p>
             <p class="help" id="native-tip"></p>
+            <section class="diagnostics-panel" id="diagnostics-panel" aria-label="Playback diagnostics">
+              <h2>Playback diagnostics</h2>
+              <div class="diagnostic-grid">
+                <div><span class="diag-label">Surface:</span><strong id="diag-surface">Default</strong></div>
+                <div><span class="diag-label">Intervention:</span><strong id="diag-intervention">Ready</strong></div>
+                <div><span class="diag-label">Compliance:</span><strong id="diag-compliance">Pending</strong></div>
+              </div>
+              <p class="help" id="diag-message">No active playback issues observed.</p>
+              <button id="copy-diagnostics" class="secondary-button" type="button">Copy redacted diagnostics</button>
+              <span id="copy-status" class="sr-only" role="status"></span>
+            </section>
           </div>
         </details>
       </fieldset>

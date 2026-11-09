@@ -27,6 +27,9 @@ jobs:
       - name: Verify JavaScript Syntax
         run: |
           node --check settings.js
+          node --check core/capabilities.js
+          node --check core/playback-state.js
+          node --check runtime/diagnostic-manager.js
           node --check quality.js
           node --check stream-hook.js
           node --check main-guard.js
@@ -51,6 +54,10 @@ jobs:
       - name: Run Core Unit & Controller Tests
         run: |
           node tests/test.cjs
+          node tests/capabilities-test.cjs
+          node tests/playback-state-test.cjs
+          node tests/diagnostic-test.cjs
+          node tests/fixtures-test.cjs
           node tests/youtube-test.cjs
           node tests/tiktok-test.cjs
           node tests/hls-test.cjs

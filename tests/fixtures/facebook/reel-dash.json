@@ -1,0 +1,12 @@
+{
+  "data": {
+    "short_form_video_context": {
+      "playback_video": {
+        "id": "reel_2002",
+        "dash_manifest": "<MPD><Period><AdaptationSet mimeType=\"video/mp4\"><Representation id=\"reel_hd\" bandwidth=\"2400000\" width=\"720\" height=\"1280\" FBQualityLabel=\"720p\"/><Representation id=\"reel_fullhd\" bandwidth=\"4500000\" width=\"1080\" height=\"1920\" FBQualityLabel=\"1080p\"/></AdaptationSet><AdaptationSet mimeType=\"audio/mp4\"><Representation id=\"audio_reel\" bandwidth=\"128000\"/></AdaptationSet></Period></MPD>",
+        "playable_url": null,
+        "playable_url_quality_hd": "https://video.xx.fbcdn.net/v/reel_hd.mp4"
+      }
+    }
+  }
+}
