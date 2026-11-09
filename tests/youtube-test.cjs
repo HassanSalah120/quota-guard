@@ -25,7 +25,9 @@ const sampleLevels = ['hd1080', 'hd720', 'large', 'medium', 'small', 'tiny', 'au
 assert.equal(YT.pickBestQualityLevel(sampleLevels, '360'), 'medium');
 assert.equal(YT.pickBestQualityLevel(sampleLevels, '240'), 'small');
 assert.equal(YT.pickBestQualityLevel(sampleLevels, '480'), 'large');
+assert.equal(YT.pickBestQualityLevel(sampleLevels, 'audio'), 'tiny', 'Radio mode should select lowest video level tiny/144p');
 assert.equal(YT.pickBestQualityLevel(['hd1080', 'hd720'], '360'), 'hd720', 'Should fallback to lowest available');
+assert.equal(YT.pickBestQualityLevel(['hd1080', 'hd720'], 'audio'), 'hd720', 'Radio mode with only HD should select lowest available level');
 
 // 4. limitYouTubeStreamingData
 const mockPayload = {
@@ -95,5 +97,43 @@ const radioVideos = parsedRadio.streamingData.adaptiveFormats.filter(f => f.mime
 assert.equal(radioVideos.length, 0, 'Must strip all video formats in radio mode');
 const radioAudios = parsedRadio.streamingData.adaptiveFormats.filter(f => f.mimeType.startsWith('audio/'));
 assert.equal(radioAudios.length, 2, 'Must keep all audio formats');
+
+// Regression P0: Progressive formats only, all above cap (must keep lowest progressive format, NOT empty)
+const progOnlyHighPayload = {
+  streamingData: {
+    formats: [
+      { itag: 22, width: 1280, height: 720, qualityLabel: '720p' },
+      { itag: 37, width: 1920, height: 1080, qualityLabel: '1080p' }
+    ]
+  }
+};
+const progFallbackResult = YT.limitYouTubeStreamingData(JSON.stringify(progOnlyHighPayload), '360');
+assert.equal(progFallbackResult.changed, true);
+assert.equal(progFallbackResult.fallbackLowest, true);
+assert.equal(progFallbackResult.selected, 720);
+const parsedProgFallback = JSON.parse(progFallbackResult.text);
+assert.equal(parsedProgFallback.streamingData.formats.length, 1, 'Must retain lowest progressive format rather than clearing all formats');
+assert.equal(parsedProgFallback.streamingData.formats[0].qualityLabel, '720p');
+
+// Regression P0: Radio mode (audio only) when adaptive audio is absent
+// Must preserve progressive format containing multiplexed audio rather than hard-crashing with 0 playable formats
+const noAdaptiveAudioPayload = {
+  streamingData: {
+    formats: [
+      { itag: 18, width: 640, height: 360, qualityLabel: '360p' },
+      { itag: 22, width: 1280, height: 720, qualityLabel: '720p' }
+    ],
+    adaptiveFormats: [
+      { itag: 136, width: 1280, height: 720, qualityLabel: '720p', mimeType: 'video/mp4' }
+    ]
+  }
+};
+const radioNoAudioResult = YT.limitYouTubeStreamingData(JSON.stringify(noAdaptiveAudioPayload), 'audio');
+assert.equal(radioNoAudioResult.changed, true);
+assert.equal(radioNoAudioResult.fallbackLowest, true);
+assert.equal(radioNoAudioResult.audioFallback, true);
+const parsedRadioNoAudio = JSON.parse(radioNoAudioResult.text);
+assert.equal(parsedRadioNoAudio.streamingData.formats.length, 1, 'Must retain lowest progressive format as audio fallback');
+assert.equal(parsedRadioNoAudio.streamingData.formats[0].qualityLabel, '360p');
 
 console.log('PASS: YouTube adaptiveFormats pruning, resolution parsing, audio preservation, Radio Mode, and quality mappings');

@@ -143,4 +143,22 @@ assert.ok(!res.text.includes('id="v360"'), 'Should remove all video representati
 assert.ok(!res.text.includes('id="v720"'), 'Should remove all video representations');
 assert.ok(res.text.includes('id="a1"'), 'Audio representation must remain intact');
 
+// Test Radio Mode when audio track is absent (must preserve lowest video as fallback and NOT report 'audio')
+const videoOnlyMpd = `
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011">
+  <Period>
+    <AdaptationSet contentType="video">
+      <Representation id="v240" width="320" height="240" bandwidth="200000"/>
+      <Representation id="v720" width="1280" height="720" bandwidth="1500000"/>
+    </AdaptationSet>
+  </Period>
+</MPD>`;
+res = limitDash(videoOnlyMpd, 'audio');
+assert.equal(res.changed, true);
+assert.equal(res.audioFallback, true);
+assert.equal(res.fallbackLowest, true);
+assert.equal(res.selected, 240, 'Must accurately report lowest video resolution, not audio');
+assert.ok(res.text.includes('id="v240"'), 'Must retain lowest video format');
+assert.ok(!res.text.includes('id="v720"'), 'Must strip higher video formats');
+
 console.log('PASS: DASH master filtering, portrait/landscape, lowest fallback, Radio Mode, FBQualityLabel, single stream, audio preservation, GraphQL JSON');

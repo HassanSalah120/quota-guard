@@ -1,13 +1,17 @@
 {
   "manifest_version": 3,
-  "name": "QuotaGuard — Facebook, X, TikTok & YouTube Data Saver",
-  "version": "1.3.1",
-  "description": "Save video data on Facebook, X, TikTok, and YouTube with HLS/DASH/InnerTube stream quality caps, automatic player quality selection, and autoplay controls.",
+  "name": "QuotaGuard \u2014 Video Data Saver",
+  "version": "1.4.0",
+  "description": "Quality ceilings, autoplay controls, tab audio and playback tools for Facebook, X, TikTok, YouTube, Twitch and Kick.",
   "permissions": [
     "storage",
     "declarativeNetRequest",
     "webRequest",
-    "activeTab"
+    "activeTab",
+    "sidePanel",
+    "offscreen",
+    "tabCapture",
+    "scripting"
   ],
   "host_permissions": [
     "*://*.facebook.com/*",
@@ -22,7 +26,13 @@
     "*://*.ibytedtos.com/*",
     "*://*.youtube.com/*",
     "*://youtu.be/*",
-    "*://*.googlevideo.com/*"
+    "*://*.googlevideo.com/*",
+    "*://twitch.tv/*",
+    "*://*.twitch.tv/*",
+    "*://kick.com/*",
+    "*://*.kick.com/*",
+    "*://*.ttvnw.net/*",
+    "*://*.live-video.net/*"
   ],
   "action": {
     "default_title": "QuotaGuard Data Saver",
@@ -91,12 +101,53 @@
         "hls-quality.js",
         "dash-quality.js",
         "player-quality.js",
-        "content.js"
+        "content.js",
+        "media-settings.js",
+        "media-controller.js"
       ],
       "css": [
         "content.css"
       ],
       "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "*://twitch.tv/*",
+        "*://*.twitch.tv/*",
+        "*://kick.com/*",
+        "*://*.kick.com/*"
+      ],
+      "js": [
+        "settings.js",
+        "quality.js",
+        "player-quality.js",
+        "stream-quality.js",
+        "quality-coordinator.js",
+        "content.js",
+        "media-settings.js",
+        "media-controller.js"
+      ],
+      "run_at": "document_start",
+      "css": [
+        "content.css"
+      ]
+    },
+    {
+      "matches": [
+        "*://twitch.tv/*",
+        "*://*.twitch.tv/*",
+        "*://kick.com/*",
+        "*://*.kick.com/*"
+      ],
+      "js": [
+        "main-guard.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
     }
-  ]
+  ],
+  "minimum_chrome_version": "116",
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  }
 }

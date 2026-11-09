@@ -24,13 +24,15 @@ try {
     {file: 'popup-dashboard.png', site: 'facebook', quality: '360', actual: 360, state: 'verified'},
     {file: 'popup-above-cap.png', site: 'facebook', quality: '240', actual: 720, state: 'above'},
     {file: 'popup-radio-mode.png', site: 'youtube', quality: 'audio', actual: null, state: 'requested'},
-    {file: 'popup-tiktok.png', site: 'tiktok', quality: '540', actual: 540, state: 'verified'}
+    {file: 'popup-tiktok.png', site: 'tiktok', quality: '540', actual: 540, state: 'verified'},
+    {file:'popup-twitch.png',site:'twitch',quality:'360',actual:360,state:'verified'},
+    {file:'popup-kick.png',site:'kick',quality:'360',actual:720,state:'above'}
   ];
   for (const example of examples) {
     await popup.eval(`(async()=>{
       const example=${JSON.stringify(example)};
       window.assetReading={enabled:true,requestedQuality:example.quality,actualResolution:example.actual,state:example.state,quality:example.state,mediaSize:null};
-      chrome.tabs.query=async()=>[{id:1,url:'https://www.'+example.site+'.com/'}];
+      chrome.tabs.query=async()=>[{id:1,url:'https://www.'+example.site+(example.site==='twitch'?'.tv/':'.com/')}];
       chrome.tabs.sendMessage=async()=>window.assetReading;
       await chrome.runtime.sendMessage({type:'qg-setting',site:example.site,key:'quality',value:example.quality});
       document.getElementById('tab-'+example.site).click();

@@ -74,6 +74,18 @@
     const reps = parseRepresentations(src);
     if (isAudioOnly) {
       if (reps.length === 0) return { text: src, changed: false, selected: 'audio' };
+      const hasAudio = /(?:audio|mimeType\s*=\s*(?:["']|\\")audio|codecs\s*=\s*(?:["']|\\")mp4a|audioSamplingRate)/i.test(src);
+      if (!hasAudio) {
+        // No audio tracks available in DASH manifest: retain lowest video to prevent player crash
+        const sorted = [...reps].sort((a, b) => a.pixels - b.pixels || (a.bandwidth ?? 0) - (b.bandwidth ?? 0));
+        const keepId = sorted[0].id;
+        const toRemove = reps.filter(r => r.id !== keepId).sort((a, b) => b.start - a.start);
+        let result = src;
+        for (const item of toRemove) {
+          result = result.slice(0, item.start) + result.slice(item.end);
+        }
+        return { text: result, changed: true, selected: sorted[0].pixels, fallbackLowest: true, audioFallback: true };
+      }
       let result = src;
       const toRemove = [...reps].sort((a, b) => b.start - a.start);
       for (const item of toRemove) {

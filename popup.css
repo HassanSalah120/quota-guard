@@ -102,3 +102,5 @@ kbd { font: inherit; padding: 1px 4px; border: 1px solid #434b58; border-radius:
 ::-webkit-scrollbar-track { background: var(--surface); }
 ::-webkit-scrollbar-thumb { background: #5a6370; border-radius: 4px; }
 @media (prefers-reduced-motion: reduce) { *, *::after { transition: none !important; } }
+.site-tabs{grid-template-columns:1.35fr .45fr 1fr 1.2fr .9fr .7fr}.site-tabs button{font-size:12px}
+#quality-retry{margin-top:8px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--accent);padding:7px 10px}

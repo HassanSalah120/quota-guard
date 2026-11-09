@@ -6,14 +6,14 @@ import assert from 'node:assert/strict';
 
 const BROWSER_PATH = process.env.QG_BROWSER_PATH || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 const EXT_PATH = process.env.QG_EXTENSION_PATH ? path.resolve(process.env.QG_EXTENSION_PATH) : path.resolve(import.meta.dirname, '..');
-const CDP_PORT = 9245;
+let CDP_PORT;
 
 console.log('=== Running Popup Smoke & UI Render Test ===\n');
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qg-popup-test-'));
 const browserProcess = spawn(BROWSER_PATH, [
   '--headless=new',
-  `--remote-debugging-port=${CDP_PORT}`,
+  '--remote-debugging-port=0',
   `--user-data-dir=${tempDir}`,
   `--disable-extensions-except=${EXT_PATH}`,
   `--load-extension=${EXT_PATH}`,
@@ -66,6 +66,13 @@ class CdpSession {
 }
 
 try {
+  for(let attempt=0;attempt<100;attempt++){
+    const portFile=path.join(tempDir,'DevToolsActivePort');
+    try {const port=Number(fs.readFileSync(portFile,'utf8').split(/\r?\n/)[0]);if(port>0){CDP_PORT=port;break;}}
+    catch(error){if(!['ENOENT','EBUSY','EPERM'].includes(error.code))throw error;}
+    await new Promise(resolve=>setTimeout(resolve,100));
+  }
+  assert.ok(CDP_PORT,'Isolated browser must publish its debugging port');
   let versionData = null;
   for (let i = 0; i < 30; i++) {
     await new Promise(r => setTimeout(r, 200));
@@ -76,22 +83,39 @@ try {
   }
   assert.ok(versionData, 'Chromium CDP must be available');
 
-  // Find extension ID
+  // Find QuotaGuard extension service worker specifically
   let swTarget = null;
-  for (let i = 0; i < 25; i++) {
+  for (let i = 0; i < 30; i++) {
     const targetsRes = await fetch(`http://127.0.0.1:${CDP_PORT}/json`);
     const targets = await targetsRes.json();
-    swTarget = targets.find(t => t.type === 'service_worker' && t.url?.includes('background.js'));
+    for (const t of targets) {
+      if (t.type === 'service_worker' && t.url?.includes('background.js')) {
+        try {
+          const s = new CdpSession(t.webSocketDebuggerUrl);
+          await s.ready();
+          const manifest = await s.eval('chrome.runtime?.getManifest?.()');
+          s.close();
+          if (manifest?.name?.includes('QuotaGuard')) {
+            swTarget = t;
+            break;
+          }
+        } catch (_) {}
+      }
+    }
     if (swTarget) break;
     await new Promise(r => setTimeout(r, 200));
   }
-  assert.ok(swTarget, 'Service worker must be present');
+  assert.ok(swTarget, 'QuotaGuard service worker must be present');
   const extId = new URL(swTarget.url).hostname;
 
   // Exercise the native toolbar popup; a regular tab misses intrinsic sizing bugs.
   const popupUrl = `chrome-extension://${extId}/popup.html`;
   const worker = new CdpSession(swTarget.webSocketDebuggerUrl);
   await worker.ready();
+  for(let attempt=0;attempt<100;attempt++) {
+    if(await worker.eval("typeof chrome !== 'undefined' && !!chrome.action").catch(()=>false)) break;
+    await new Promise(resolve=>setTimeout(resolve,50));
+  }
   await worker.eval('void chrome.action.openPopup().catch(console.warn); true');
   worker.close();
   let popupTarget;

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>QuotaGuard · Audio &amp; playback</title>
+  <link rel="stylesheet" href="sidepanel.css">
+  <script src="settings.js" defer></script><script src="media-settings.js" defer></script><script src="core-quality-ui.js" defer></script><script src="sidepanel.js" defer></script>
+</head>
+<body>
+  <header><div><p class="eyebrow">QUOTAGUARD</p><h1>Audio &amp; playback</h1></div><span class="local-label">Local</span></header>
+  <p id="status" role="status">Connecting to this tab…</p>
+  <p id="platform-note" class="help" hidden>The quality ceiling is shared with the popup. Actual decoded resolution verifies video quality. Audio processing alone does not stop video downloads.</p>
+  <p id="error" role="alert" hidden></p>
+  <section id="stream-quality-controls" hidden aria-labelledby="stream-quality-label"><label id="stream-quality-label" for="stream-quality">Quality ceiling</label><select id="stream-quality" disabled><option value="">Read available qualities first</option></select><button id="quality-refresh" type="button">Retry quality selection</button><p id="quality-state" role="status" class="help">Uses this player’s native menu. No invented resolutions.</p></section>
+  <section aria-labelledby="audio-title">
+    <div class="section-heading"><h2 id="audio-title">Tab audio</h2><span id="audio-badge">Off</span></div>
+    <p>Sound controls apply to all audio in this tab.</p>
+    <button class="primary" id="audio" type="button" disabled>Enable audio processing</button>
+    <p id="audio-state" role="status">Audio is unchanged until enabled.</p>
+    <label for="preset">Sound profile</label>
+    <select id="preset"><option value="flat">Flat · Original balance</option><option value="speech">Speech · Clearer dialogue</option><option value="night">Night · Softer loud moments</option><option value="custom" disabled>Custom</option></select>
+    <div class="field-heading"><label for="volume">Volume</label><output id="volume-value" for="volume">100%</output></div>
+    <input id="volume" type="range" min="0" max="200" step="1">
+    <div class="volume-precise"><label for="volume-number">Exact volume %</label><input id="volume-number" type="number" min="0" max="200" step="1" value="100"><button id="volume-normal" type="button">100%</button></div>
+    <p id="source-audio" class="help"></p>
+    <p class="help">Above 100% can amplify distortion already in the source.</p>
+    <details><summary>Equalizer</summary><div id="eq"></div><p class="help">Five bands, −12 to +12 dB.</p></details>
+    <label class="check"><input id="compressor" type="checkbox"><span>Reduce loudness swings<small>Compress loud peaks for more even listening.</small></span></label>
+    <label class="check"><input id="bypass" type="checkbox"><span>Bypass effects<small>Compare with the original tab audio.</small></span></label>
+    <button id="audio-reset" type="button">Reset sound</button>
+    <p class="help">Profiles save for this website. Capture starts only when you enable it. No microphone, recording, or uploads.</p>
+  </section>
+  <section aria-labelledby="playback-title">
+    <h2 id="playback-title">Playback</h2>
+    <label for="player">Video to control</label><select id="player"><option value="auto">Automatic · Playing visible video</option></select>
+    <p id="selected-player" class="help">No video selected.</p>
+    <div class="field-heading"><label for="speed">Playback speed</label><button id="normal-speed" type="button">Reset to 1×</button></div>
+    <select id="speed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1× · Normal</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option></select>
+    <p class="help">Your chosen speed applies to the next videos in this tab. Reset to 1× whenever you want.</p>
+    <div class="button-row"><button type="button" data-action="seek" data-value="-10">−10 seconds</button><button type="button" data-action="seek" data-value="10">+10 seconds</button></div>
+    <button id="go-live" type="button" data-action="go-live" hidden>Go live · Reset speed</button>
+    <button id="catch-up" type="button" data-action="catch-up" hidden>Catch up gently · 1.1×</button>
+    <p id="live-position" role="status" class="help" hidden></p>
+    <div class="button-row"><button type="button" data-action="mute" id="mute">Mute video</button><button type="button" data-action="pip">Picture-in-Picture</button></div>
+    <details><summary>Repeat a section</summary><p class="help">Set the start, seek forward, then set the end.</p><div class="button-row"><button type="button" data-action="loop-a">Set start A</button><button type="button" data-action="loop-b">Set end B</button><button type="button" data-action="clear-loop">Clear</button></div><p id="loop" role="status">No loop set.</p></details>
+    <p id="playback-note" class="help"></p>
+    <details><summary>Player diagnostics</summary><dl id="diagnostics"></dl><p class="help">Buffer distance is not broadcaster-to-viewer latency. Dropped frames are reported by this media element; unavailable readings stay unknown.</p></details>
+  </section>
+  <footer>Quality limits are shared with the popup. Audio processing stays independent.</footer>
+</body></html>

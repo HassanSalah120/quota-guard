@@ -19,24 +19,31 @@
     facebook: {...DEFAULT_SITE},
     x: {...DEFAULT_SITE},
     tiktok: {...DEFAULT_SITE, quality: '540'},
-    youtube: {...DEFAULT_SITE}
+    youtube: {...DEFAULT_SITE},
+    twitch: {...DEFAULT_SITE, pauseOffscreen:false},
+    kick: {...DEFAULT_SITE, pauseOffscreen:false}
   });
 
-  const SITE_NAMES = { facebook: 'Facebook', x: 'X (Twitter)', tiktok: 'TikTok', youtube: 'YouTube' };
+  const SITE_NAMES = { facebook: 'Facebook', x: 'X (Twitter)', tiktok: 'TikTok', youtube: 'YouTube', twitch:'Twitch', kick:'Kick' };
+  const MEDIA_SITE_NAMES = SITE_NAMES;
   const QUALITY_OPTIONS = {
     facebook: ['240', '360', '480', 'audio', 'auto'],
     x: ['240', '360', '480', 'auto'],
     tiktok: ['540', '720', 'auto'],
-    youtube: ['240', '360', '480', 'audio', 'auto']
+    youtube: ['240', '360', '480', 'audio', 'auto'],
+    twitch: ['160','360','480','720','1080','1440','audio','auto'],
+    kick: ['160','360','480','720','1080','1440','audio','auto']
   };
   const CAPABILITIES = {
     facebook: {playbackControls: true},
     x: {playbackControls: true},
     tiktok: {playbackControls: true},
-    youtube: {playbackControls: false}
+    youtube: {playbackControls: false},
+    twitch: {playbackControls:true,qualityAdapter:'native',preloadHintOnly:true},
+    kick: {playbackControls:true,qualityAdapter:'native',preloadHintOnly:true}
   };
 
-  function normalize(raw) {
+  function normalize(raw, legacyMedia) {
     return Object.fromEntries(Object.keys(DEFAULTS).map(site => {
       const input = raw?.[site] || {};
       const value = {...DEFAULTS[site]};
@@ -44,12 +51,18 @@
         if (typeof input[key] === 'boolean') value[key] = input[key];
       }
       let quality = String(input.quality ?? value.quality);
+      if ((site==='twitch'||site==='kick') && !Object.hasOwn(input,'quality')) {
+        const legacy=legacyMedia?.[site]?.streamQuality;
+        if(legacy==='audio'||legacy==='auto')quality=legacy;
+        else if(legacy==='source')quality='auto';
+        else if(typeof legacy==='string' && /^\d{3,4}p\d{0,3}$/.test(legacy))quality=legacy.split('p')[0];
+      }
       // Repair the previous popup's mislabeled TikTok option values.
       if (site === 'tiktok') {
         if (quality === '480') quality = '720';
         if (quality === '240' || quality === '360') quality = '540';
       }
-      if (QUALITY_OPTIONS[site].includes(quality)) value.quality = quality;
+      if (QUALITY_OPTIONS[site].includes(quality) || (CAPABILITIES[site].qualityAdapter==='native' && /^\d{3,4}$/.test(quality) && Number(quality)<=4320)) value.quality = quality;
       return [site, value];
     }));
   }
@@ -72,8 +85,10 @@
     if (h === 'x.com' || h.endsWith('.x.com') || h === 'twitter.com' || h.endsWith('.twitter.com')) return 'x';
     if (h === 'tiktok.com' || h.endsWith('.tiktok.com')) return 'tiktok';
     if (h === 'youtube.com' || h.endsWith('.youtube.com') || h === 'youtu.be') return 'youtube';
+    if (h === 'twitch.tv' || h.endsWith('.twitch.tv')) return 'twitch';
+    if (h === 'kick.com' || h.endsWith('.kick.com')) return 'kick';
     return null;
   }
 
-  root.QuotaGuard = { DEFAULTS, DEFAULT_STATS, SITE_NAMES, QUALITY_OPTIONS, CAPABILITIES, normalize, normalizeStats, siteForHost };
+  root.QuotaGuard = { DEFAULTS, DEFAULT_STATS, SITE_NAMES, MEDIA_SITE_NAMES, QUALITY_OPTIONS, CAPABILITIES, normalize, normalizeStats, siteForHost };
 })(globalThis);

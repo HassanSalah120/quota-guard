@@ -2,7 +2,7 @@
 
 ![QuotaGuard — less data, more control](assets/branding/quotaguard-banner.png)
 
-A Chromium Manifest V3 extension for saving video data on Facebook, X, TikTok, and YouTube. Version 1.3.1.
+A Chromium Manifest V3 extension for quality ceilings, autoplay controls, tab audio and playback on Facebook, X, TikTok, YouTube, Twitch and Kick. Local v1.4.0 candidate; not published. Kick native quality remains limited pending a usable live native menu.
 
 **[Download v1.3.1 ZIP](https://github.com/HassanSalah120/quota-guard/releases/download/v1.3.1/quota-guard-v1.3.1.zip)** · [Release notes](https://github.com/HassanSalah120/quota-guard/releases/latest) · [Media pack](https://github.com/HassanSalah120/quota-guard/releases/download/v1.3.1/quota-guard-media-v1.3.1.zip) · [SHA-256 checksums](https://github.com/HassanSalah120/quota-guard/releases/download/v1.3.1/SHA256SUMS-v1.3.1.txt)
 
@@ -20,6 +20,13 @@ Actual interface with controlled example playback states. The requested ceiling 
   <img src="assets/screenshots/popup-tiktok.png" width="340" alt="TikTok popup showing the supported 540p quality setting">
 </p>
 
+<p>
+  <img src="assets/screenshots/popup-twitch.png" width="340" alt="Twitch shared core popup example at a 360p ceiling">
+  <img src="assets/screenshots/popup-kick.png" width="340" alt="Kick shared core popup example above its ceiling">
+</p>
+
+These streaming images are UI examples. Kick quality enforcement remains blocked in the tested native layout; see the live verification record.
+
 Audio only remains labeled as a request. TikTok uses its actual 540p/720p options.
 
 ![Current player chip](assets/screenshots/on-video-pill.png)
@@ -28,9 +35,33 @@ The chip appears on hover or keyboard focus. This controlled test recording show
 
 ## What it does
 
+### Audio & playback tools (local v1.4.0 work)
+
+Streaming usability additions: **Catch up gently** temporarily uses 1.1× on a playing live stream and releases near the available edge; it never auto-seeks and stops when paused or when you manually seek. Player diagnostics show actual decoded size, buffer ahead, seekable span and dropped frames when available. Distance to the available edge is not end-to-end broadcast latency. Audio includes exact numeric volume, a 100% button, and warnings when the selected native video is muted or at zero volume. [Research and feature rationale](docs/research/streaming-enhancements.md).
+
+Twitch and Kick now use the **same core popup and data-saving policy** as Facebook/X: enable, persistent maximum resolution, actual decoded playback, click-to-play, preload request, optional offscreen pause, strict blocking, quality chip, Alt+Q and per-site activity. Streaming defaults are enabled / 360p / click-to-play / preload request, with offscreen pause and strict blocking off. Background listening remains enabled. Quality ceilings are 160p, 360p, 480p, 720p, 1080p and 1440p, plus Auto. Audio only is enabled in the selector only after the native player lists it.
+
+The native adapter discovers actual renditions and selects the highest within the ceiling, preferring lower advertised bitrate, then lower known frame rate for equal resolutions. If none meets the ceiling, it requests the lowest offered video and shows **Above target** when decoded dimensions exceed the limit. Audio is never treated as low-resolution video. Native operations are bounded to three attempts at 0.5, 1.5 and 3 seconds per player/source/channel/quality revision, with explicit Retry after failure. Own menus close; pre-existing user menus stay open. Off/Auto stop enforcement without changing audio preferences. Auto does not undo the native player's last selected rendition; use its own Auto choice if desired.
+
+Core preferences live in `settings`. Existing `mediaTools.streamQuality` values migrate once when canonical quality is missing: numeric labels become ceilings, Audio remains Audio, Source becomes Auto. EQ/gain/compression remain separate. Numeric status is verified from decoded dimensions, not menu clicks. Live broadcasts never show a full-video size; attributable buffered payload is separate from network usage. Preload reduction is a browser/player request and cannot guarantee control of worker-owned buffering.
+
+Scoped strict-block rules target media/playlist extensions on Twitch's `ttvnw.net` / observed `live-video.net` media and Kick's `live-video.net`, with site initiator restrictions. Controlled Chromium checks verify blocked segments while chat and unrelated hosts remain available. Real-platform request coverage remains limited; additional CDNs or worker behavior may differ. See [implementation and verification](docs/research/core-integration.md) for executed checks and current live-player limits.
+
+The local source includes **Open media tools** in the popup. The published v1.3.1 download above does not include this unreleased panel yet.
+
+- Tab audio: explicit enable/stop, 0–200% volume, five-band EQ, Flat/Speech/Night profiles, compression, and bypass for comparison. Values save per website; audio stays unchanged until enabled. The final dynamics stage limits loud peaks but is not a mastering-grade true-peak limiter.
+- Playback: automatic/manual video selection, 0.25×–4× speed, reset to 1×, ±10-second seek, mute, Picture-in-Picture, and A–B loops. Your chosen speed carries over to subsequent videos in the current page, including reused players, until you change it or reset to 1×. Reloading the page clears that speed choice. Non-seekable media disable seeking and loops. Twitch/Kick live media allow seeking and loops within the available buffer. PiP prompts a click inside the player page when required.
+- GPU enhancement is removed from the runtime and panel. Retired effect preferences are ignored. Quality caps, autoplay controls, and measured media sizes continue independently.
+
+Chromium 116+ is required. `sidePanel` supplies the interface; `tabCapture` captures explicitly enabled tab audio; `offscreen` keeps local Web Audio processing running while the panel is closed. No microphone, recording, or upload is used. Stop capture to restore normal output. Native fullscreen behavior can vary during capture.
+
+Audio and panel checks use controlled signals and tab-status fixtures. They do not establish compatibility with every live player or subjective sound quality.
+
+### Data-saving controls
+
 - Filters supported HLS, DASH, YouTube player, and TikTok bitrate responses before the player selects a stream.
 - Offers per-site quality ceilings, audio-only requests on Facebook/YouTube, and an emergency video-request block.
-- Controls autoplay, preloading, and offscreen playback on Facebook, X, and TikTok. YouTube keeps control of its own playback lifecycle; these three switches are disabled there.
+- Controls autoplay, preloading, and offscreen playback on Facebook, X, TikTok, Twitch and Kick. YouTube keeps control of its own playback lifecycle; these three switches are disabled there.
 - Shows actual decoded resolution separately from the requested ceiling. A player above target is reported honestly, even if a manifest was filtered successfully.
 - Provides a compact quality chip near the bottom-right of the player on hover or keyboard focus. The charcoal popup opens at 400px wide and separates actual quality from the requested ceiling. Click it or press Alt+Q to cycle the available settings for that site.
 - Counts video sources observed playing within their ceiling and sources whose autoplay was stopped. Each element/source is counted once per page, even across playback loops and page mutations. Counts are saved locally and shared safely across tabs.
@@ -61,7 +92,7 @@ YouTube’s native player controls and its initial player object remain intact. 
 
 ## Install or update locally
 
-1. Download the [installable release ZIP](https://github.com/HassanSalah120/quota-guard/releases/download/v1.3.1/quota-guard-v1.3.1.zip) and extract it into a permanent folder.
+1. For the local v1.4.0 candidate, extract `dist/quota-guard-v1.4.0.zip`. The last published version remains the [v1.3.1 release ZIP](https://github.com/HassanSalah120/quota-guard/releases/download/v1.3.1/quota-guard-v1.3.1.zip) and extract it into a permanent folder.
 2. Open `chrome://extensions` or `edge://extensions`.
 3. Enable Developer mode and select **Load unpacked**, then choose the folder containing `manifest.json`.
 4. To update an existing unpacked installation, extract the new files into its existing folder, select **Reload** on its extension card, then refresh open supported websites. Keep the same installation to retain its local preferences.
@@ -80,7 +111,16 @@ No build step, dependencies, or package installation is required. Use Node.js 22
 node tests/run-tests.cjs
 ```
 
-This runs eight unit/regression scripts, the popup checks, and 22 browser integration checks. The browser checks use isolated temporary profiles and controlled website responses. The media-size checks use a real playable recording, decoded resolution, real MediaSource appends, and a native video response with a known byte length. They do not establish compatibility with current authenticated platform feeds.
+This runs 15 scripts covering quality filtering, audio output, media controls, the panel and popup, and 24 browser integration checks. The browser checks use isolated temporary profiles and controlled website responses. The media-size checks use a real playable recording, decoded resolution, real MediaSource appends, and a native video response with a known byte length. They do not establish compatibility with current authenticated platform feeds.
+
+### v1.4 Stability & Correctness Remediations
+
+- **Startup settings race eliminated**: Stream hooks and autoplay guards fail-open (`'auto'`) until settings are asynchronously loaded and confirmed active by `content.js` via `data-qg-enabled="yes"`. Early playback is not modified if the extension is disabled.
+- **YouTube progressive fallback preservation**: If progressive formats are present and all exceed the ceiling, QuotaGuard preserves the lowest available progressive format (`fallbackLowest = true`) rather than stripping all formats and breaking the player.
+- **Audio-Only honesty**: When native audio-only streams are unavailable, the extension retains the lowest video format (144p) and reports this accurately as a video fallback (`audioFallback = true`), preventing false claims of native audio-only playback.
+- **Scoped Facebook response rewriting**: Injected `JSON.parse` interception parses Facebook GraphQL responses as structured JSON and scopes SD URL redirection strictly within matching video objects, preventing cross-video URL pollution and preserving HD URLs if no SD URL is present. Unrelated payloads and sites are bypassed immediately.
+- **Strict blocking semantics**: Media request blocking is clearly labeled as `"Block all media (Video & Audio)"` to honestly reflect that media requests block both video and stream audio chunks.
+- **Automated CI**: GitHub Actions workflow (`.github/workflows/ci.yml`) runs syntax verification, core unit and controller tests, Chromium browser integration tests, and release packaging checks across Node 20/22 on Ubuntu and Windows.
 
 Optional: set `QG_SCREENSHOT_DIR` to capture popup and player screenshots during browser tests.
 

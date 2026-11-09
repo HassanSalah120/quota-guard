@@ -54,9 +54,17 @@ export async function waitFor(check, description) {
 
 export async function launch({extension = false} = {}) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'qg-assets-'));
-  const browser = spawn(process.env.QG_BROWSER_PATH || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe', [
+  const browserPath = process.env.QG_BROWSER_PATH || (
+    process.platform === 'win32'
+      ? 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
+      : (process.platform === 'darwin'
+          ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+          : '/usr/bin/google-chrome')
+  );
+  const browser = spawn(browserPath, [
     '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
     '--no-first-run', '--no-default-browser-check', '--hide-scrollbars',
+    '--no-sandbox', '--disable-dev-shm-usage',
     ...(extension ? [`--disable-extensions-except=${root}`, `--load-extension=${root}`] : []), 'about:blank'
   ], {stdio: 'ignore'});
   let launchError;
@@ -76,12 +84,14 @@ export async function launch({extension = false} = {}) {
     };
     const page = async () => connect(await (await fetch(`${base}/json/new?about:blank`, {method: 'PUT'})).json());
     return {targets, connect, page, async close() {
+      if (sessions.length) await sessions[0].send('Browser.close').catch(() => {});
       for (const session of sessions) session.close();
       browser.kill();
       await pause(700);
       const resolved = path.resolve(profile);
       if (path.dirname(resolved) !== path.resolve(os.tmpdir()) || !path.basename(resolved).startsWith('qg-assets-')) throw new Error('Unsafe browser profile path');
-      fs.rmSync(resolved, {recursive: true, force: true, maxRetries: 5, retryDelay: 200});
+      try {fs.rmSync(resolved, {recursive: true, force: true, maxRetries: 5, retryDelay: 200});}
+      catch (error) {console.warn(`Browser profile cleanup incomplete: ${error.code} (${resolved})`);}
     }};
   } catch (error) {
     browser.kill();

@@ -20,6 +20,8 @@
       <button id="tab-x" role="tab" type="button" aria-controls="site-panel" aria-selected="false" tabindex="-1">X</button>
       <button id="tab-tiktok" role="tab" type="button" aria-controls="site-panel" aria-selected="false" tabindex="-1">TikTok</button>
       <button id="tab-youtube" role="tab" type="button" aria-controls="site-panel" aria-selected="false" tabindex="-1">YouTube</button>
+      <button id="tab-twitch" role="tab" type="button" aria-controls="site-panel" aria-selected="false" tabindex="-1">Twitch</button>
+      <button id="tab-kick" role="tab" type="button" aria-controls="site-panel" aria-selected="false" tabindex="-1">Kick</button>
     </nav>
     <section id="site-panel" role="tabpanel" aria-labelledby="tab-facebook" tabindex="0">
       <div class="site-heading">
@@ -41,7 +43,7 @@
         <div class="quality-control">
           <div class="field-heading"><label for="quality">Quality limit</label><span class="shortcut" title="Cycle quality on the website"><kbd>Alt</kbd> + <kbd>Q</kbd></span></div>
           <select id="quality" data-setting="quality" aria-describedby="quality-help"></select>
-          <p class="help" id="quality-help">Applies when a lower stream is available.</p>
+          <button id="quality-retry" type="button" hidden>Retry quality selection</button><p class="help" id="quality-help">Applies when a lower stream is available.</p>
         </div>
         <details id="advanced-controls">
           <summary>More controls<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m5 3 5 5-5 5"/></svg></summary>
@@ -50,7 +52,7 @@
             <label class="toggle setting"><span><strong>Click to play</strong><small>Stop videos starting on their own.</small></span><input type="checkbox" data-setting="stopAutoplay"><span class="switch-ui" aria-hidden="true"></span></label>
             <label class="toggle setting"><span><strong>Limit preloading</strong><small>Ask videos to wait before buffering.</small></span><input type="checkbox" data-setting="preventPreload"><span class="switch-ui" aria-hidden="true"></span></label>
             <label class="toggle setting"><span><strong>Pause offscreen</strong><small>Pause after you scroll past a video.</small></span><input type="checkbox" data-setting="pauseOffscreen"><span class="switch-ui" aria-hidden="true"></span></label>
-            <label class="toggle setting danger"><span><strong>Block all video</strong><small>Stops video requests. Players may show errors.</small></span><input type="checkbox" data-setting="strictBlock"><span class="switch-ui" aria-hidden="true"></span></label>
+            <label class="toggle setting danger"><span><strong>Block all media (Video &amp; Audio)</strong><small>Stops media requests. Video and stream audio will be blocked.</small></span><input type="checkbox" data-setting="strictBlock"><span class="switch-ui" aria-hidden="true"></span></label>
           </div>
           <div class="reading-details">
             <h2>Activity &amp; reading details</h2>
@@ -66,6 +68,6 @@
       </fieldset>
     </section>
   </main>
-  <footer><span id="saved" role="status">Changes save automatically</span><button class="text-button" id="native-settings" type="button">Site settings <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M5 3h8v8M13 3 3 13"/></svg></button></footer>
+  <footer><button class="text-button" id="media-tools" type="button">Open media tools</button><span id="saved" class="sr-only" role="status">Changes save automatically</span><button class="text-button" id="native-settings" type="button">Site settings <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M5 3h8v8M13 3 3 13"/></svg></button></footer>
 </body>
 </html>

@@ -1,0 +1,14 @@
+'use strict';
+const fs = require('node:fs');
+const vm = require('node:vm');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const context = vm.createContext({});
+vm.runInContext(fs.readFileSync(path.join(__dirname, '../media-settings.js'), 'utf8'), context);
+const M = context.QuotaGuardMedia;
+assert.equal(M.normalize({mode:'webgpu'}).mode, undefined, 'Retired video preferences are ignored');
+assert.equal(M.normalize({mode:'invalid',volume:900,eq:[-90,90]}).volume,200);
+assert.deepEqual(Array.from(M.normalize({eq:[-90,90]}).eq),[-12,12,0,0,0]);
+assert.equal(M.audioPreset('speech').compressor,true);
+assert.equal(M.audioPreset('flat').volume,100);
+console.log('PASS: Audio defaults, bounded preferences, retired video settings ignored, audio presets');

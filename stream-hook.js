@@ -11,9 +11,8 @@
 
   function quality() {
     const node = document.documentElement;
-    if (node?.getAttribute('data-qg-enabled') === 'no') return 'auto';
-    // Until the isolated content script loads settings, use the default ceiling.
-    return node?.getAttribute('data-qg-quality') || '360';
+    if (!node || node.getAttribute('data-qg-enabled') !== 'yes') return 'auto';
+    return node.getAttribute('data-qg-quality') || '360';
   }
 
   // --- Network Connection Spoofing (Only for Facebook where native ABR requires downlink hints) ---
@@ -135,29 +134,62 @@
           applied = true;
           const status = result.selected === 'audio'
             ? 'Radio mode (sound only) applied'
-            : (result.fallbackLowest
-                ? `${result.selected}p stream active (Lowest on server)`
-                : `${result.selected}p DASH cap applied`);
+            : (result.audioFallback
+                ? `${result.selected}p stream active (Audio-only unavailable, lowest video retained)`
+                : (result.fallbackLowest
+                    ? `${result.selected}p stream active (Lowest on server)`
+                    : `${result.selected}p DASH cap applied`));
           if (document.documentElement?.getAttribute('data-qg-quality-applied') !== status) {
             document.documentElement?.setAttribute('data-qg-quality-applied', status);
             notifyCapApplied('dash', result.selected);
           }
         }
 
-        // Neutralize all high-definition progressive MP4 fields, forcing player fallback to SD (playable_url)
-        // If in Radio Mode, also strip playable_url so no progressive video is downloaded
-        if (adapted.includes('playable_url_quality_hd') || adapted.includes('browser_native_hd_url') || adapted.includes('hd_src') || q === 'audio') {
-          adapted = adapted.replace(/"playable_url_quality_hd"\s*:\s*"[^"]*"/g, '"playable_url_quality_hd":null');
-          adapted = adapted.replace(/"browser_native_hd_url"\s*:\s*"[^"]*"/g, '"browser_native_hd_url":null');
-          adapted = adapted.replace(/"hd_src"\s*:\s*"[^"]*"/g, '"hd_src":null');
-          adapted = adapted.replace(/"hd_src_no_ratelimit"\s*:\s*"[^"]*"/g, '"hd_src_no_ratelimit":null');
-          if (q === 'audio') {
-            adapted = adapted.replace(/"playable_url"\s*:\s*"[^"]*"/g, '"playable_url":null');
-          }
-          if (!applied && document.documentElement?.getAttribute('data-qg-quality-applied') !== 'SD stream applied') {
-            document.documentElement?.setAttribute('data-qg-quality-applied', 'SD stream applied');
-            notifyCapApplied('mp4_sd', 'SD');
-          }
+        // Safely redirect high-definition progressive MP4 fields to SD (playable_url) when available.
+        // Scoped to each individual video object so unrelated video payloads are never cross-contaminated.
+        // Never blindly null fields if no SD alternative exists, preserving schema validity and avoiding unplayable errors.
+        if (adapted.includes('playable_url_quality_hd') || adapted.includes('browser_native_hd_url') || adapted.includes('hd_src')) {
+          try {
+            const data = JSON.parse(adapted);
+            let hdRedirected = false;
+            function walkVideo(obj) {
+              if (!obj || typeof obj !== 'object') return;
+              if (Array.isArray(obj)) {
+                for (let i = 0; i < obj.length; i++) walkVideo(obj[i]);
+                return;
+              }
+              if (typeof obj.playable_url === 'string' && obj.playable_url) {
+                const sdUrl = obj.playable_url;
+                if (typeof obj.playable_url_quality_hd === 'string' && obj.playable_url_quality_hd !== sdUrl) {
+                  obj.playable_url_quality_hd = sdUrl;
+                  hdRedirected = true;
+                }
+                if (typeof obj.browser_native_hd_url === 'string' && obj.browser_native_hd_url !== sdUrl) {
+                  obj.browser_native_hd_url = sdUrl;
+                  hdRedirected = true;
+                }
+                if (typeof obj.hd_src === 'string' && obj.hd_src !== sdUrl) {
+                  obj.hd_src = sdUrl;
+                  hdRedirected = true;
+                }
+                if (typeof obj.hd_src_no_ratelimit === 'string' && obj.hd_src_no_ratelimit !== sdUrl) {
+                  obj.hd_src_no_ratelimit = sdUrl;
+                  hdRedirected = true;
+                }
+              }
+              for (const k of Object.keys(obj)) {
+                if (typeof obj[k] === 'object' && obj[k] !== null) walkVideo(obj[k]);
+              }
+            }
+            walkVideo(data);
+            if (hdRedirected) {
+              adapted = JSON.stringify(data);
+              if (!applied && document.documentElement?.getAttribute('data-qg-quality-applied') !== 'SD stream applied') {
+                document.documentElement?.setAttribute('data-qg-quality-applied', 'SD stream applied');
+                notifyCapApplied('mp4_sd', 'SD');
+              }
+            }
+          } catch (_) {}
         }
 
         return adapted;
@@ -182,9 +214,11 @@
         if (result.changed && result.selected) {
           const status = result.selected === 'audio'
             ? 'Radio mode (sound only) applied'
-            : (result.fallbackLowest
-                ? `${result.selected}p YouTube stream active (Lowest on server)`
-                : `${result.selected}p YouTube cap applied`);
+            : (result.audioFallback
+                ? `${result.selected}p stream active (Audio-only unavailable, lowest video retained)`
+                : (result.fallbackLowest
+                    ? `${result.selected}p YouTube stream active (Lowest on server)`
+                    : `${result.selected}p YouTube cap applied`));
           if (document.documentElement?.getAttribute('data-qg-quality-applied') !== status) {
             document.documentElement?.setAttribute('data-qg-quality-applied', status);
             notifyCapApplied('youtube', result.selected);
@@ -215,17 +249,26 @@
   // --- JSON.parse Hook (Catches SSR payloads and initial Relay cache) ---
   const originalJsonParse = JSON.parse;
   let isParsingJson = false;
+  const currentHost = location.hostname.toLowerCase();
+  const isFbHost = currentHost.includes('facebook.com');
+  const isTtHost = currentHost.includes('tiktok.com') || currentHost.includes('tiktokv.com');
+  const isYtHost = currentHost.includes('youtube.com') || currentHost.endsWith('youtu.be');
+
   JSON.parse = function (text, reviver) {
-    if (isParsingJson || typeof text !== 'string' || quality() === 'auto') {
+    if (isParsingJson || typeof text !== 'string' || quality() === 'auto' || text.length < 50 || text.length > 5 * 1024 * 1024) {
+      return originalJsonParse.call(this, text, reviver);
+    }
+    const firstChar = text.trimStart()[0];
+    if (firstChar !== '{' && firstChar !== '[') {
       return originalJsonParse.call(this, text, reviver);
     }
     isParsingJson = true;
     try {
-      if (text.includes('dash_manifest') || text.includes('playable_url') || text.includes('<MPD')) {
+      if (isFbHost && (text.includes('dash_manifest') || text.includes('playable_url') || text.includes('<MPD'))) {
         text = adapt(text, 'dash');
-      } else if (text.includes('bitrateInfo') || text.includes('bit_rate')) {
+      } else if (isTtHost && (text.includes('bitrateInfo') || text.includes('bit_rate'))) {
         text = adapt(text, 'tiktok');
-      } else if (text.includes('streamingData')) {
+      } else if (isYtHost && text.includes('streamingData')) {
         text = adapt(text, 'youtube');
       }
     } catch (_) {}

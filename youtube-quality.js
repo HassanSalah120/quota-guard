@@ -52,11 +52,19 @@
 
   function pickBestQualityLevel(availableLevels, targetQuality) {
     if (!Array.isArray(availableLevels) || availableLevels.length === 0) return 'medium';
-    const maxNum = typeof targetQuality === 'number' ? targetQuality : parseInt(targetQuality, 10) || 360;
 
     // Filter out 'auto'
     const validLevels = availableLevels.filter(lvl => lvl !== 'auto' && QUALITY_MAP[lvl]);
     if (validLevels.length === 0) return availableLevels[0] || 'medium';
+
+    if (targetQuality === 'audio') {
+      // In YouTube Player API, there is no 'audio' quality tier.
+      // Order ascending to request the lowest available video tier (tiny/144p) to minimize bandwidth.
+      validLevels.sort((a, b) => QUALITY_MAP[a] - QUALITY_MAP[b]);
+      return validLevels[0];
+    }
+
+    const maxNum = typeof targetQuality === 'number' ? targetQuality : parseInt(targetQuality, 10) || 360;
 
     // Sort by resolution descending
     validLevels.sort((a, b) => QUALITY_MAP[b] - QUALITY_MAP[a]);
@@ -101,6 +109,16 @@
     let changed = false;
     let selectedRes = null;
     let fallbackLowest = false;
+    let audioFallback = false;
+
+    // Check availability of audio streams in adaptiveFormats
+    let hasAdaptiveAudio = false;
+    if (Array.isArray(streaming.adaptiveFormats)) {
+      hasAdaptiveAudio = streaming.adaptiveFormats.some(fmt => {
+        const mime = (fmt.mimeType || '').toLowerCase();
+        return mime.startsWith('audio/') || (fmt.audioQuality && !fmt.width && !fmt.height);
+      });
+    }
 
     // 1. Process adaptiveFormats (Separate DASH Video & Audio streams)
     if (Array.isArray(streaming.adaptiveFormats) && streaming.adaptiveFormats.length > 0) {
@@ -123,6 +141,18 @@
         streaming.adaptiveFormats = audioStreams;
         selectedRes = 'audio';
         changed = true;
+      } else if (isAudioOnly && audioStreams.length === 0) {
+        // Radio Mode, but NO separate adaptive audio stream exists.
+        // If progressive formats exist, let them provide the audio fallback.
+        // Otherwise keep lowest adaptive video so playback does not hard-crash.
+        audioFallback = true;
+        fallbackLowest = true;
+        if (videoStreams.length > 0) {
+          videoStreams.sort((a, b) => a.res - b.res);
+          streaming.adaptiveFormats = [videoStreams[0].fmt];
+          selectedRes = videoStreams[0].res;
+          changed = true;
+        }
       } else if (videoStreams.length > 0) {
         // Filter video streams <= maxResolution
         let allowedVideos = videoStreams.filter(v => v.res <= maxResolution);
@@ -148,9 +178,22 @@
 
     // 2. Process combined progressive formats
     if (Array.isArray(streaming.formats) && streaming.formats.length > 0) {
-      if (isAudioOnly) {
-        // Radio Mode: Remove all progressive video formats
+      if (isAudioOnly && hasAdaptiveAudio) {
+        // Radio Mode with verified adaptive audio: strip all progressive formats
         streaming.formats = [];
+        changed = true;
+      } else if (isAudioOnly && !hasAdaptiveAudio) {
+        // Radio Mode, but no separate audio stream exists! Progressive formats contain multiplexed audio.
+        // Keep the lowest available progressive format so user can hear the audio.
+        const sorted = [...streaming.formats].map(fmt => ({
+          fmt,
+          res: parseQualityLabel(fmt.qualityLabel, fmt.height, fmt.quality) || 9999
+        })).sort((a, b) => a.res - b.res);
+
+        streaming.formats = [sorted[0].fmt];
+        selectedRes = sorted[0].res;
+        fallbackLowest = true;
+        audioFallback = true;
         changed = true;
       } else {
         const origCount = streaming.formats.length;
@@ -159,7 +202,19 @@
           return res ? res <= maxResolution : true;
         });
 
-        if (allowedProg.length < origCount) {
+        if (allowedProg.length === 0) {
+          // If no progressive format meets the ceiling, preserve the lowest available format
+          // rather than removing all progressive formats (which would break progressive playback).
+          const sorted = [...streaming.formats].map(fmt => ({
+            fmt,
+            res: parseQualityLabel(fmt.qualityLabel, fmt.height, fmt.quality) || 9999
+          })).sort((a, b) => a.res - b.res);
+
+          streaming.formats = [sorted[0].fmt];
+          if (!selectedRes) selectedRes = sorted[0].res;
+          fallbackLowest = true;
+          changed = true;
+        } else if (allowedProg.length < origCount) {
           streaming.formats = allowedProg;
           changed = true;
         }
@@ -171,7 +226,8 @@
       data: payload,
       changed,
       selected: selectedRes || maxResolution,
-      fallbackLowest
+      fallbackLowest,
+      audioFallback
     };
   }
 

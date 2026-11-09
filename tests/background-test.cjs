@@ -5,28 +5,30 @@ const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const dir = path.join(__dirname, '..');
 const event = () => ({listeners: [], addListener(fn, filter) { this.listeners.push(fn); this.filter = filter; }});
-const data = {};
+const data = {mediaTools:{twitch:{streamQuality:'720p60',volume:63,eq:[1,2,3,4,5]},kick:{streamQuality:'audio'}},settings:{kick:{quality:'480'}}};
+let rules=[];
 const messages = [];
 const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
 const chrome = {
   runtime: {onInstalled: event(), onStartup: event(), onMessage: event(), getURL: p => 'chrome-extension://test/' + p, getManifest: () => manifest},
   storage: {onChanged: event(), local: {
-    get: async key => ({[key]: structuredClone(data[key])}),
+    get: async key => Object.fromEntries((Array.isArray(key)?key:[key]).map(k=>[k,structuredClone(data[k])])),
     set: async values => { for (const [key, value] of Object.entries(values)) data[key] = structuredClone(value); }
   }},
-  declarativeNetRequest: {updateDynamicRules: async () => {}},
+  declarativeNetRequest: {updateDynamicRules: async value => {rules=value.addRules;}},
   action: {setBadgeText() {}, setTitle() {}},
-  tabs: {sendMessage: async (tab, message) => messages.push({tab, ...message})},
+  tabs: {onRemoved: event(), sendMessage: async (tab, message) => messages.push({tab, ...message})},
   webRequest: Object.fromEntries(['onBeforeRequest', 'onResponseStarted', 'onCompleted', 'onErrorOccurred'].map(key => [key, event()]))
 };
 const context = vm.createContext({chrome, console, URL});
 context.importScripts = file => vm.runInContext(fs.readFileSync(path.join(dir, file), 'utf8'), context);
 vm.runInContext(fs.readFileSync(path.join(dir, 'background.js'), 'utf8'), context);
-function send(message, sender) { return new Promise(resolve => chrome.runtime.onMessage.listeners[0](message, sender, resolve)); }
+function send(message, sender) { return new Promise(resolve => chrome.runtime.onMessage.listeners.forEach(listener => listener(message, sender, resolve))); }
 const sender = {url: 'https://x.com/video', tab: {id: 1}};
 
 (async () => {
   await Promise.all(Array.from({length: 40}, () => send({type: 'qg-stat', field: 'videosCapped'}, sender)));
+  assert.equal(data.settings.twitch.quality,'720');assert.equal(data.settings.kick.quality,'480');assert.equal(data.mediaTools.twitch.volume,63);
   assert.equal(data.activity.x.videosCapped, 40, 'Concurrent tabs must not lose increments');
   await Promise.all([
     send({type: 'qg-setting', site: 'x', key: 'quality', value: '240'}, sender),
@@ -39,6 +41,13 @@ const sender = {url: 'https://x.com/video', tab: {id: 1}};
   assert.equal((await send({type: 'qg-stat', field: 'videosCapped'}, {url: 'https://unrelated.example'})).ok, false);
   assert.equal((await send({type: 'qg-setting', site: 'x', key: 'quality', value: 'garbage'}, sender)).ok, false);
 
+  const popup={url:chrome.runtime.getURL('popup.html')};
+  await Promise.all([send({type:'qg-setting',site:'twitch',key:'quality',value:'360'},popup),send({type:'qg-setting',site:'kick',key:'strictBlock',value:true},popup)]);
+  assert.equal(data.settings.twitch.quality,'360');assert.equal(data.settings.kick.strictBlock,true);assert.equal(data.mediaTools.twitch.volume,63);
+  chrome.storage.onChanged.listeners.forEach(fn=>fn({settings:{newValue:data.settings}},'local'));
+  await new Promise(resolve=>setImmediate(resolve));
+  const rule=rules.find(rule=>rule.id===1701);assert.ok(rule);assert.deepEqual(Array.from(rule.condition.initiatorDomains),['kick.com']);assert.deepEqual(Array.from(rule.condition.requestDomains),['live-video.net']);
+  const filter=new RegExp(rule.condition.regexFilter);assert.ok(filter.test('https://edge.live-video.net/channel/segment.ts?token=example'));assert.equal(filter.test('https://edge.live-video.net/chat/messages'),false);
   const before = chrome.webRequest.onBeforeRequest.listeners[0];
   const response = chrome.webRequest.onResponseStarted.listeners[0];
   function headers(id, url, statusCode, values) {

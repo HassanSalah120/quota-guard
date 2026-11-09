@@ -99,12 +99,13 @@
 
   let reelIntent = null;
   function rememberReelIntent(target) {
-    if (!/(^|\.)facebook\.com$/.test(location.hostname)) return;
+    const streaming=/(^|\.)(twitch\.tv|kick\.com)$/.test(location.hostname);
+    if (!streaming && !/(^|\.)facebook\.com$/.test(location.hostname)) return;
     const link = target?.closest?.('a[href]');
     if (!link) return;
     try {
       const url = new URL(link.href, location.href);
-      if (url.origin === location.origin && /^\/reels?\/[^/]+/.test(url.pathname)) {
+      if (url.origin === location.origin && (streaming ? /^\/(?:videos\/\d+|[a-zA-Z0-9_]+(?:\/videos\/[^/]+)?)\/?$/.test(url.pathname) && !/^\/(?:directory|browse|search|settings|subscriptions|login|signup|following)(?:\/|$)/i.test(url.pathname) : /^\/reels?\/[^/]+/.test(url.pathname))) {
         reelIntent = {path: url.pathname.replace(/\/$/, ''), time: Date.now()};
       }
     } catch (_) {}
@@ -112,7 +113,7 @@
   function authorizeOpenedReel(video) {
     if (!reelIntent || Date.now() - reelIntent.time > 2500 ||
         location.pathname.replace(/\/$/, '') !== reelIntent.path ||
-        !video.isConnected || !video.closest('[role="dialog"], [aria-modal="true"]')) return;
+        !video.isConnected || (!/(^|\.)(twitch\.tv|kick\.com)$/.test(location.hostname) && !video.closest('[role="dialog"], [aria-modal="true"]'))) return;
     reelIntent = null;
     video.setAttribute('data-qg-manual-play', 'yes');
     video.__qgUserTime = Date.now();
@@ -161,6 +162,7 @@
     }
 
     if (this instanceof HTMLVideoElement &&
+        document.documentElement?.getAttribute('data-qg-enabled') === 'yes' &&
         document.documentElement?.getAttribute('data-qg-autoplay') !== 'allow') {
       if (this.getAttribute('data-qg-manual-play') !== 'yes') authorizeOpenedReel(this);
       const isManual = this.getAttribute('data-qg-manual-play') === 'yes' ||
@@ -183,6 +185,7 @@
   // --- YouTube HTML5 Player Quality Enforcer ---
   function enforceYouTubeQuality() {
     try {
+      if (document.documentElement?.getAttribute('data-qg-enabled') !== 'yes') return;
       const q = document.documentElement?.getAttribute('data-qg-quality') || '360';
       if (q === 'auto') return;
 
@@ -195,7 +198,7 @@
 
       const bestLevel = window.QuotaGuardYouTube?.pickBestQualityLevel
         ? window.QuotaGuardYouTube.pickBestQualityLevel(available, q)
-        : (window.QuotaGuardYouTube?.getQualityString ? window.QuotaGuardYouTube.getQualityString(q) : 'medium');
+        : (q === 'audio' ? 'tiny' : (window.QuotaGuardYouTube?.getQualityString ? window.QuotaGuardYouTube.getQualityString(q) : 'medium'));
 
       player.setPlaybackQualityRange(bestLevel, bestLevel);
       if (typeof player.setPlaybackQuality === 'function') {
@@ -204,12 +207,12 @@
 
       // Update badge attribute and notify
       const numericTarget = window.QuotaGuardYouTube?.QUALITY_MAP?.[bestLevel] || q;
-      const status = q === 'audio' ? 'Audio only requested' : `${numericTarget}p target requested`;
+      const status = q === 'audio' ? 'Lowest video target (144p) requested for audio mode' : `${numericTarget}p target requested`;
       if (document.documentElement?.getAttribute('data-qg-quality-applied') !== status) {
         document.documentElement?.setAttribute('data-qg-quality-applied', status);
         try {
           document.dispatchEvent(new CustomEvent('qg-cap-applied', {
-            detail: { type: 'youtube', quality: q === 'audio' ? 'audio' : numericTarget, time: Date.now() }
+            detail: { type: 'youtube', quality: q === 'audio' ? '144' : numericTarget, requestedMode: q, time: Date.now() }
           }));
         } catch (_) {}
       }

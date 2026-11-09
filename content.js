@@ -2,8 +2,14 @@
   'use strict';
   const SITE = QuotaGuard.siteForHost(location.hostname);
   if (!SITE) return;
+  if(globalThis.__qgCoreLoaded)return;
+  globalThis.__qgCoreLoaded=true;
 
   let settings = QuotaGuard.DEFAULTS[SITE];
+  let settingsLoaded = false;
+  reloadSettings();
+  const streamingSite=SITE==='twitch'||SITE==='kick';
+  const coordinator=QuotaGuard.CAPABILITIES[SITE].qualityAdapter==='native' && globalThis.QuotaGuardQualityCoordinator ? new QuotaGuardQualityCoordinator(SITE) : null;
   const videos = new Map();
   let mutationTimer = 0;
   let activeVideo = null;
@@ -25,20 +31,20 @@
            el?.tagName === 'VIDEO';
   }
 
-  function protect() { return supportsPlaybackControls && settings.enabled && settings.stopAutoplay && !settings.strictBlock; }
+  function protect() { return supportsPlaybackControls && settingsLoaded && settings.enabled && settings.stopAutoplay && !settings.strictBlock; }
   function setRootFlag() {
     const root = document.documentElement;
     if (root) {
       root.setAttribute('data-qg-site', SITE);
       root.setAttribute('data-qg-autoplay', protect() ? 'block' : 'allow');
-      root.setAttribute('data-qg-preload', supportsPlaybackControls && settings.enabled && settings.preventPreload ? 'block' : 'allow');
-      root.setAttribute('data-qg-enabled', settings.enabled && !settings.strictBlock ? 'yes' : 'no');
-      root.setAttribute('data-qg-quality', settings.enabled && !settings.strictBlock ? settings.quality : 'auto');
+      root.setAttribute('data-qg-preload', supportsPlaybackControls && settingsLoaded && settings.enabled && settings.preventPreload ? 'block' : 'allow');
+      root.setAttribute('data-qg-enabled', settingsLoaded && settings.enabled && !settings.strictBlock ? 'yes' : 'no');
+      root.setAttribute('data-qg-quality', settingsLoaded && settings.enabled && !settings.strictBlock ? settings.quality : 'auto');
     }
   }
 
   // Count a source once per video element, rather than once per DOM sweep.
-  function sourceKey(video) { return video.currentSrc || video.getAttribute('src') || ''; }
+  function sourceKey(video) { return (streamingSite?location.pathname+':':'')+(video.currentSrc || video.getAttribute('src') || ''); }
   function recordOnce(video, seen, field) {
     const key = sourceKey(video);
     if (seen.has(video) && seen.get(video) === key) return;
@@ -63,7 +69,7 @@
     if (!video) return null;
     const named = video.closest(
       '[data-e2e="feed-video"], [class*="DivVideoPlayerContainer"], [class*="DivPlayerContainer"], .xgplayer, ' +
-      '#movie_player, .html5-video-player, ytd-player, ' +
+      '#movie_player, .html5-video-player, ytd-player, [data-a-target="video-player"], .video-player, [data-testid="video-player"], .video-js, ' +
       '[data-testid*="video" i], [role="region"], .x1yztbdb, ' +
       '[data-testid="videoPlayer"], [data-testid="videoComponent"], [data-testid*="video"]'
     );
@@ -120,7 +126,8 @@
     const scaleY = (parent.height / container.offsetHeight) || 1;
     const clearance = SITE === 'youtube' ? 50 : SITE === 'tiktok' ? 86 : 64;
     const bottom = Math.min(clearance, Math.max(8, frame.height / scaleY / 3));
-    badge.style.setProperty('--qg-chip-right', `${Math.max(0, (parent.right - frame.right) / scaleX) + 12}px`);
+    badge.style.setProperty('--qg-chip-left', `${Math.max(0, (frame.left - parent.left) / scaleX) + 12}px`);
+    badge.style.removeProperty('--qg-chip-right');
     badge.style.setProperty('--qg-chip-bottom', `${Math.max(0, (parent.bottom - frame.bottom) / scaleY) + bottom}px`);
     badge.style.setProperty('--qg-chip-max', `${Math.max(24, frame.width / scaleX - 24)}px`);
 
@@ -154,6 +161,7 @@
     } catch (_) { showToast('Quality could not be saved. Reload this tab and try again.'); }
   }
   document.addEventListener('keydown', event => {
+    if(event.target?.closest?.('input,textarea,select,[contenteditable="true"],[role="textbox"]'))return;
     if (event.isTrusted && event.altKey && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 'q') {
       event.preventDefault();
       cycleQuality();
@@ -319,25 +327,44 @@
     else if (root.querySelectorAll) root.querySelectorAll('video').forEach(applyVideo);
   }
 
-  // Quality is applied through stream responses. Never drive the site's
-  // menus: a Reel dialog and its Close button are navigation controls.
+  // Four sites retain response filtering; Twitch/Kick use a scoped adapter.
+  // Neither path drives Facebook Reel navigation or Close controls.
   function playbackStatus(video) {
-    const base = {site: SITE, enabled: settings.enabled, strictBlock: settings.strictBlock, requestedQuality: settings.quality};
+    const enforcement=coordinator?.status(video);
+    const base = {site: SITE, enabled: settings.enabled, strictBlock: settings.strictBlock, requestedQuality: settings.quality,
+      ...(enforcement?{enforcement,availableQualities:enforcement.available,selectedRendition:enforcement.selected}:{}),
+      actualDimensions:video?.videoWidth && video?.videoHeight?{width:video.videoWidth,height:video.videoHeight}:null,
+      measurement:{bufferedAvailable:mediaSizeFor(video)?.kind==='buffered',networkBytesAvailable:false,fullSizeAvailable:!streamingSite && mediaSizeFor(video)?.kind==='total'}};
     if (!settings.enabled) return {...base, state: 'off', quality: 'Data saving is off'};
     if (settings.strictBlock) return {...base, state: 'blocked', quality: 'Video requests are blocked'};
-    if (!video || !video.isConnected || video.paused) return {...base, state: 'ready', quality: 'Play a video to check its quality'};
+    if (!video || !video.isConnected) return {...base, state: 'ready', quality: 'Play a video to check its quality'};
     const resolution = Math.min(video.videoWidth || 0, video.videoHeight || 0);
     if (settings.quality === 'audio') {
+      if(coordinator && !enforcement.available.some(option=>option.value==='audio'))return {...base,state:'ready',actualResolution:resolution||null,quality:enforcement.state==='failed'?'Audio only unavailable in this player':'Checking for an audio-only rendition'};
       return {...base, state: 'requested', actualResolution: resolution || null,
         quality: resolution ? `Audio requested; video is still ${resolution}p` : 'Audio requested; video transfer is not measured'};
     }
+    if(video.paused)return {...base,state:'ready',quality:'Play a video to check its quality'};
     if (!resolution) return {...base, state: 'ready', quality: 'Waiting for video details'};
     if (settings.quality === 'auto') return {...base, state: 'default', actualResolution: resolution, quality: `${resolution}p · Site default`};
     const withinTarget = resolution <= Number(settings.quality);
     return {...base, state: withinTarget ? 'verified' : 'above', actualResolution: resolution,
-      mediaSize: mediaSizes.get(sourceKey(video).split('#')[0]) || null,
+      mediaSize: mediaSizeFor(video),
       quality: withinTarget ? `${resolution}p · Within target` : `${resolution}p · Above target`};
   }
+  function mediaSizeFor(video) {
+    const key=(video?.currentSrc||video?.getAttribute('src')||'').split('#')[0];
+    const value=mediaSizes.get(key);
+    return streamingSite && value?.kind!=='buffered'?null:value||null;
+  }
+  globalThis.QuotaGuardCore={status:playbackStatus};
+  document.addEventListener('click',event=>{
+    if(!event.isTrusted || !coordinator)return;
+    const action=event.target?.closest?.('button,[role="menuitemradio"],[role="radio"],label');
+    if(!action || !/^(?:auto|automatic|source|audio only|\d{3,4}p)/i.test((action.textContent||'').trim()))return;
+    const video=globalThis.QuotaGuardMediaSelection?.current?.();
+    try {if(coordinator.adapter.actions(coordinator.adapter.scope(video)).includes(action))coordinator.retry();}catch(_){}
+  },true);
 
   function verifyStreamResolution(video) {
     if (!video || !video.isConnected || !settings.enabled || settings.strictBlock) return;
@@ -369,6 +396,8 @@
   }
 
   function sweep() {
+    const selected=globalThis.QuotaGuardMediaSelection?.current?.() || (activeVideo?.isConnected?activeVideo:null) || [...document.querySelectorAll('video')].find(video=>QuotaGuardPlayer.visible(video));
+    coordinator?.update(selected,settings);
     for (const [video, state] of videos) {
       if (!video.isConnected) {
         io.unobserve(video);
@@ -399,6 +428,7 @@
     setRootFlag();
     for (const video of videos.keys()) applyVideo(video);
     scan(document);
+    sweep();
   }
 
   const observer = new MutationObserver(records => {
@@ -430,14 +460,19 @@
       attributeFilter: ['autoplay', 'preload', 'src']
     });
     scan(document);
-    window.addEventListener('pagehide', () => { observer.disconnect(); io.disconnect(); }, {once: true});
+    const timer=setInterval(sweep,750);
+    window.addEventListener('pagehide', () => {clearInterval(timer);coordinator?.cancel();observer.disconnect();io.disconnect();}, {once:true});
   }
 
   async function reloadSettings() {
     try {
-      const data = await chrome.storage.local.get('settings');
-      settings = QuotaGuard.normalize(data.settings)[SITE];
-    } catch (error) { console.warn('QuotaGuard: settings unavailable', error); }
+      const data = await chrome.storage.local.get(['settings','mediaTools']);
+      settings = QuotaGuard.normalize(data.settings,data.mediaTools)[SITE];
+      settingsLoaded = true;
+    } catch (error) {
+      console.warn('QuotaGuard: settings unavailable', error);
+      settingsLoaded = true;
+    }
     refreshAll();
   }
 
@@ -450,13 +485,17 @@
   });
 
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if(message?.type==='qg-quality-retry') {
+      coordinator?.retry();sweep();sendResponse({ok:!!coordinator});return;
+    }
     if (message?.type === 'qg-media-size') {
       rememberMediaSize(message.url, 'total', message.bytes);
       return;
     }
     if (message?.type === 'qg-status') {
-      const current = activeVideo?.isConnected && !activeVideo.paused ? activeVideo :
-        [...document.querySelectorAll('video')].find(video => QuotaGuardPlayer.visible(video) && !video.paused);
+      const current = globalThis.QuotaGuardMediaSelection?.current?.() || (activeVideo?.isConnected && !activeVideo.paused ? activeVideo :
+        [...document.querySelectorAll('video')].find(video => QuotaGuardPlayer.visible(video) && !video.paused));
+      coordinator?.update(current,settings);
       sendResponse(playbackStatus(current));
     }
   });

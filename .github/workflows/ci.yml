@@ -1,0 +1,78 @@
+name: QuotaGuard CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  test:
+    name: Tests (${{ matrix.os }} - Node ${{ matrix.node-version }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node-version: [20.x, 22.x]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Verify JavaScript Syntax
+        run: |
+          node --check settings.js
+          node --check quality.js
+          node --check stream-hook.js
+          node --check main-guard.js
+          node --check youtube-quality.js
+          node --check tiktok-quality.js
+          node --check hls-quality.js
+          node --check dash-quality.js
+          node --check player-quality.js
+          node --check stream-quality.js
+          node --check quality-coordinator.js
+          node --check media-settings.js
+          node --check media-controller.js
+          node --check media-worker.js
+          node --check audio-engine.js
+          node --check core-quality-ui.js
+          node --check content.js
+          node --check background.js
+          node --check popup.js
+          node --check sidepanel.js
+          node --check offscreen.js
+
+      - name: Run Core Unit & Controller Tests
+        run: |
+          node tests/test.cjs
+          node tests/youtube-test.cjs
+          node tests/tiktok-test.cjs
+          node tests/hls-test.cjs
+          node tests/dash-test.cjs
+          node tests/stream-hook-test.cjs
+          node tests/background-test.cjs
+          node tests/quality-coordinator-test.cjs
+          node tests/media-bytes-test.cjs
+          node tests/media-tools-test.cjs
+          node tests/media-controller-test.cjs
+
+      - name: Run Chromium Browser Integration & Smoke Tests
+        run: |
+          node tests/stream-quality-browser-test.mjs
+          node tests/media-audio-browser-test.mjs
+          node tests/popup_smoke_test.mjs
+          node tests/real_browser_test.mjs
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Verify Release Packaging Script
+        run: python scripts/package_release.py

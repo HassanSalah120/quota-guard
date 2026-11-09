@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 
 const BROWSER_PATH = process.env.QG_BROWSER_PATH || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 const EXT_PATH = process.env.QG_EXTENSION_PATH ? path.resolve(process.env.QG_EXTENSION_PATH) : path.resolve(import.meta.dirname, '..');
-const CDP_PORT = 9232;
+let CDP_PORT;
 
 console.log('=== Starting QuotaGuard Real Chromium Integration Tests ===\n');
 
@@ -53,7 +53,7 @@ const pageHtml = `<!DOCTYPE html>
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qg-real-test-'));
 const browserProcess = spawn(BROWSER_PATH, [
   '--headless=new',
-  `--remote-debugging-port=${CDP_PORT}`,
+  '--remote-debugging-port=0',
   `--user-data-dir=${tempDir}`,
   `--disable-extensions-except=${EXT_PATH}`,
   `--load-extension=${EXT_PATH}`,
@@ -197,6 +197,13 @@ class CdpSession {
 
 try {
   // Wait for Browser CDP
+  for(let attempt=0;attempt<100;attempt++) {
+    const file=path.join(tempDir,'DevToolsActivePort');
+    try {const port=Number(fs.readFileSync(file,'utf8').split(/\r?\n/)[0]);if(port>0){CDP_PORT=port;break;}}
+    catch(error){if(!['ENOENT','EBUSY','EPERM'].includes(error.code))throw error;}
+    await new Promise(resolve=>setTimeout(resolve,100));
+  }
+  assert.ok(CDP_PORT,'Isolated browser must publish its debugging port');
   let versionData = null;
   for (let i = 0; i < 30; i++) {
     await new Promise(r => setTimeout(r, 200));
@@ -208,12 +215,25 @@ try {
   assert.ok(versionData, 'Chromium CDP must be available');
   console.log(`✓ Chromium connected (${versionData.Browser})`);
 
-  // Verify Service Worker
+  // Verify Service Worker specifically for QuotaGuard
   let swTarget = null;
-  for (let i = 0; i < 25; i++) {
+  for (let i = 0; i < 30; i++) {
     const targetsRes = await fetch(`http://127.0.0.1:${CDP_PORT}/json`);
     const targets = await targetsRes.json();
-    swTarget = targets.find(t => t.type === 'service_worker' && t.url?.includes('background.js'));
+    for (const t of targets) {
+      if (t.type === 'service_worker' && t.url?.includes('background.js')) {
+        try {
+          const s = new CdpSession(t.webSocketDebuggerUrl);
+          await s.ready();
+          const manifest = await s.eval('chrome.runtime?.getManifest?.()');
+          s.close();
+          if (manifest?.name?.includes('QuotaGuard')) {
+            swTarget = t;
+            break;
+          }
+        } catch (_) {}
+      }
+    }
     if (swTarget) break;
     await new Promise(r => setTimeout(r, 200));
   }
@@ -714,10 +734,60 @@ try {
   })()`);
   assert.equal(otherAutoplayBlocked,true,'Reel-open permission must not enable unrelated feed videos');
   console.log('✓ TEST 22: Reel-open permission leaves unrelated autoplay blocked');
+  const panelUrl=swTarget.url.replace('background.js','sidepanel.html');
+  const panelTarget=await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/new?${panelUrl}`,{method:'PUT'})).json();
+  const panelSession=new CdpSession(panelTarget.webSocketDebuggerUrl);await panelSession.ready();
+  for(const host of ['www.twitch.tv','kick.com']) {
+    await session.send('Page.bringToFront');
+    await session.send('Page.navigate',{url:`https://${host}/quotaguard-test`});
+    await waitUntil("document.readyState==='complete' && !!document.getElementById('test-video')");
+    await session.eval(`(async()=>{const video=document.getElementById('test-video');video.src='https://video.twimg.com/test-size.webm';video.muted=true;video.loop=true;video.setAttribute('data-qg-manual-play','yes');await video.play();})()`);
+    let result;
+    for(let attempt=0;attempt<60;attempt++) {
+      result=await panelSession.eval(`(async()=>{const tabs=await chrome.tabs.query({url:'https://${host}/*'});if(!tabs[0])return null;window.testTabId=tabs[0].id;return chrome.tabs.sendMessage(testTabId,{type:'qg-tools-status'});})()`).catch(()=>null);
+      if(result?.ok)break;await new Promise(resolve=>setTimeout(resolve,50));
+    }
+    assert.equal(result?.site,host.includes('twitch')?'twitch':'kick');assert.ok(result.playback);
+    const speed=await panelSession.eval("chrome.tabs.sendMessage(testTabId,{type:'qg-tools-command',action:'speed',value:1.5})");
+    assert.equal(speed.playback.rate,1.5);
+    await session.eval(`(()=>{
+      const container=document.getElementById('test-video').parentElement;container.classList.add('video-player');
+      const gear=document.createElement('button');gear.setAttribute('aria-label','Settings');gear.textContent='Settings';
+      const menu=document.createElement('div');menu.hidden=true;
+      const quality=document.createElement('button');quality.textContent='Quality';menu.append(quality);
+      const choices=document.createElement('div');choices.hidden=true;
+      for(const text of ['Auto','720p60','360p']){const option=document.createElement('button');option.setAttribute('role','menuitemradio');option.textContent=text;option.onclick=()=>{window.lastNativeQuality=text;};choices.append(option);}
+      gear.onclick=()=>menu.hidden=false;quality.onclick=()=>{menu.hidden=true;choices.hidden=false;};container.append(gear,menu,choices);
+    })()`);
+    try{await waitUntil("window.lastNativeQuality==='360p'");}catch(error){console.log('Native coordinator diagnostic',await panelSession.eval("chrome.tabs.sendMessage(testTabId,{type:'qg-status'})"));throw error;}
+    const core=await panelSession.eval("chrome.tabs.sendMessage(testTabId,{type:'qg-status'})");
+    assert.deepEqual(core.availableQualities.map(option=>option.value),['auto','720p60','360p']);
+    assert.equal(core.actualResolution,360,'Decoded dimensions come from the real video');
+    assert.equal(core.requestedQuality,'360');assert.equal(core.state,'verified');
+    assert.equal(await session.eval("document.documentElement.getAttribute('data-qg-quality')"),'360','Streaming sites use core ceiling flags');
+    const site=host.includes('twitch')?'twitch':'kick';
+    await session.eval(`(()=>{const link=document.createElement('a');link.href='/qg_next_channel';link.id='open-channel';link.textContent='Open channel';link.style.cssText='position:fixed;left:10px;top:10px;z-index:2147483647';link.onclick=event=>{event.preventDefault();history.pushState({},'',link.href);const video=document.createElement('video');video.muted=true;video.loop=true;video.src='https://video.twimg.com/test-size.webm';document.getElementById('test-video').replaceWith(video);video.play().then(()=>window.channelResult='playing',error=>window.channelResult=error.name);};document.body.append(link);})()`);
+    const channelLink=await session.eval("(()=>{const r=document.getElementById('open-channel').getBoundingClientRect();return {x:r.x+5,y:r.y+5};})()");
+    await session.send('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...channelLink});
+    await session.send('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...channelLink});
+    await waitUntil("typeof window.channelResult==='string'");assert.equal(await session.eval('window.channelResult'),'playing','Trusted channel navigation authorizes its new player');
+    assert.equal(await session.eval("(async()=>{const v=document.createElement('video');document.body.append(v);try{await v.play();return false;}catch(e){return e.message.includes('QuotaGuard');}finally{v.remove();}})()"),true,'Channel intent cannot authorize unrelated previews');
+    const cdn=site==='twitch'?'edge.ttvnw.net':'edge.live-video.net';
+    const probe=()=>session.eval(`fetch('https://${cdn}/quotaguard-test.ts',{cache:'no-store'}).then(()=>true,()=>false)`);
+    assert.equal(await probe(),true,'Controlled segment reaches the request boundary with blocking off');
+    await setting(site,'strictBlock',true);
+    for(let i=0;i<50;i++){if(await swSession.eval(`chrome.declarativeNetRequest.getDynamicRules().then(r=>r.some(r=>r.id===${site==='twitch'?1601:1701}))`))break;await new Promise(r=>setTimeout(r,50));}
+    assert.equal(await probe(),false,'Strict blocking stops the controlled media request');
+    assert.equal(await session.eval("fetch('https://"+host+"/chat/quotaguard-test').then(()=>true,()=>false)"),true,'Chat and site requests stay available');
+    assert.equal(await session.eval("fetch('https://unrelated.example/quotaguard-test.ts').then(()=>true,()=>false)"),true,'Unrelated hosts stay available');
+    await setting(site,'strictBlock',false);
+    console.log(`✓ TEST ${host.includes('twitch')?23:24}: ${host} actual content-script injection and panel playback messaging`);
+  }
+  panelSession.close();
   swSession.close();
   session.close();
   console.log('\n=======================================================');
-  console.log('  ALL 22 REAL BROWSER INTEGRATION TESTS PASSED 100%');
+  console.log('  ALL 24 REAL BROWSER INTEGRATION TESTS PASSED 100%');
   console.log('=======================================================');
 
 } finally {

@@ -1,12 +1,21 @@
 importScripts('settings.js');
+importScripts('media-settings.js');
+importScripts('media-worker.js');
 
-const MANAGED_RULE_IDS = [1001, 1002, 1003, 1004, 1101, 1201, 1202, 1301, 1401, 1402, 1501, 1502];
+const MANAGED_RULE_IDS = [1001, 1002, 1003, 1004, 1101, 1201, 1202, 1301, 1401, 1402, 1501, 1502,1601,1701];
+
+// Migration shares the settings writer's queue. Audio preferences are untouched.
+const settingsReady=chrome.storage.local.get(['settings','mediaTools']).then(async stored=>{
+  const settings=QuotaGuard.normalize(stored.settings,stored.mediaTools);
+  if(JSON.stringify(settings)!==JSON.stringify(stored.settings)) await chrome.storage.local.set({settings});
+});
 
 function downlinkHint(quality) {
   return ({audio: '0.1', 240: '0.35', 360: '0.75', 480: '1.4', 540: '1.5', 720: '2.5'})[quality] || '0.75';
 }
 
 async function syncBlockingRules() {
+  await settingsReady;
   const stored = await chrome.storage.local.get('settings');
   const settings = QuotaGuard.normalize(stored.settings);
   const addRules = [];
@@ -132,18 +141,25 @@ async function syncBlockingRules() {
     });
   }
 
+  for(const [site,id,domain] of [['twitch',1601,'ttvnw.net'],['kick',1701,'live-video.net']]) {
+    if(settings[site].enabled && settings[site].strictBlock) addRules.push({id,priority:1,action:{type:'block'},condition:{
+      initiatorDomains:[site==='twitch'?'twitch.tv':'kick.com'],requestDomains:site==='twitch'?[domain,'live-video.net']:[domain],
+      regexFilter:'^https?://[^/]+/[^?]*\\.(m3u8|ts|m4s|mp4|aac)([?]|$)',
+      resourceTypes:['media','xmlhttprequest','other']
+    }});
+  }
   await chrome.declarativeNetRequest.updateDynamicRules({
     removeRuleIds: MANAGED_RULE_IDS, addRules
   });
 }
 
 // One writer prevents lost counter updates when several tabs report together.
-let storageQueue = Promise.resolve();
+let storageQueue = settingsReady;
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!['qg-stat', 'qg-setting'].includes(message?.type)) return;
   let senderSite = null;
   try { senderSite = QuotaGuard.siteForHost(new URL(sender.url || sender.tab?.url).hostname); } catch (_) {}
-  const isPopup = sender.url === chrome.runtime.getURL('popup.html');
+  const isPopup = ['popup.html','sidepanel.html'].some(file=>sender.url===chrome.runtime.getURL(file));
   const site = message.type === 'qg-stat' ? senderSite : message.site;
   const validStat = message.type === 'qg-stat' && senderSite && Object.hasOwn(QuotaGuard.DEFAULT_STATS, message.field);
   const validSetting = message.type === 'qg-setting' && Object.hasOwn(QuotaGuard.DEFAULTS, site || '') &&

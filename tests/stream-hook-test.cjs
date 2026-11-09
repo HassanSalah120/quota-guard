@@ -25,13 +25,18 @@ function hook({enabled = 'yes', quality = '360', text = playlist, chunkSize = 7}
     }
   });
   vm.runInContext('window = globalThis', context);
-  for (const file of ['hls-quality.js', 'youtube-quality.js', 'stream-hook.js']) {
+  for (const file of ['hls-quality.js', 'dash-quality.js', 'youtube-quality.js', 'stream-hook.js']) {
     vm.runInContext(fs.readFileSync(path.join(dir, file), 'utf8'), context);
   }
   return {context, attrs};
 }
 
 (async () => {
+  // Regression P0: Uninitialized startup race
+  // When extension attributes are null (storage not loaded yet), early playback must NEVER be modified
+  const uninitialized = hook({enabled: null, quality: null});
+  assert.equal(await (await uninitialized.context.fetch('https://video.twimg.com/a.m3u8')).text(), playlist, 'Uninitialized startup must preserve all variants');
+
   const disabled = hook({enabled: 'no', quality: 'auto'});
   assert.equal(await (await disabled.context.fetch('https://video.twimg.com/a.m3u8')).text(), playlist, 'Off must preserve all variants');
   const automatic = hook({quality: 'auto'});
@@ -67,5 +72,41 @@ function hook({enabled = 'yes', quality = '360', text = playlist, chunkSize = 7}
   const oversize = playlist + '#' + 'x'.repeat(8 * 1024 * 1024);
   const bounded = hook({text: oversize, chunkSize: 65536});
   assert.equal(await (await bounded.context.fetch('https://video.twimg.com/large.m3u8')).text(), oversize, 'Oversize responses pass through intact');
+  // Regression P1: Facebook GraphQL HD replacement safety
+  // If playable_url exists, HD field must be redirected to SD url (not destroyed with null)
+  const fbPayloadWithSd = JSON.stringify({
+    playable_url: "https://video.fbcdn.net/sd.mp4",
+    playable_url_quality_hd: "https://video.fbcdn.net/hd.mp4"
+  });
+  const fbHook = hook({enabled: 'yes', quality: '360', text: fbPayloadWithSd});
+  const fbResponse = await fbHook.context.fetch('https://www.facebook.com/api/graphql/');
+  const fbResult = await fbResponse.json();
+  assert.equal(fbResult.playable_url, "https://video.fbcdn.net/sd.mp4");
+  assert.equal(fbResult.playable_url_quality_hd, "https://video.fbcdn.net/sd.mp4", 'HD url must redirect to SD url');
+
+  // If playable_url does NOT exist, HD field must NOT be nulled (avoids unplayable video)
+  const fbPayloadHdOnly = JSON.stringify({
+    playable_url_quality_hd: "https://video.fbcdn.net/hd_only.mp4"
+  });
+  const fbHdHook = hook({enabled: 'yes', quality: '360', text: fbPayloadHdOnly});
+  const fbHdResponse = await fbHdHook.context.fetch('https://www.facebook.com/api/graphql/');
+  const fbHdResult = await fbHdResponse.json();
+  assert.equal(fbHdResult.playable_url_quality_hd, "https://video.fbcdn.net/hd_only.mp4", 'HD url must be preserved when no SD fallback exists');
+
+  // Verify multiple video objects in a single feed: each video redirects to its own SD URL, no cross-contamination
+  const fbMultiPayload = JSON.stringify({
+    feed: [
+      { id: '1', playable_url: 'https://video.fbcdn.net/sd1.mp4', playable_url_quality_hd: 'https://video.fbcdn.net/hd1.mp4' },
+      { id: '2', playable_url: 'https://video.fbcdn.net/sd2.mp4', playable_url_quality_hd: 'https://video.fbcdn.net/hd2.mp4' },
+      { id: '3', playable_url_quality_hd: 'https://video.fbcdn.net/hd3_only.mp4' }
+    ]
+  });
+  const fbMultiHook = hook({enabled: 'yes', quality: '360', text: fbMultiPayload});
+  const fbMultiRes = await fbMultiHook.context.fetch('https://www.facebook.com/api/graphql/');
+  const fbMultiJson = await fbMultiRes.json();
+  assert.equal(fbMultiJson.feed[0].playable_url_quality_hd, 'https://video.fbcdn.net/sd1.mp4', 'Video 1 redirects to SD 1');
+  assert.equal(fbMultiJson.feed[1].playable_url_quality_hd, 'https://video.fbcdn.net/sd2.mp4', 'Video 2 redirects to SD 2');
+  assert.equal(fbMultiJson.feed[2].playable_url_quality_hd, 'https://video.fbcdn.net/hd3_only.mp4', 'Video 3 without SD retains its own HD URL');
+
   console.log('PASS: Off/default bypass, chunked HLS and UTF-8 JSON, all body readers, clones, bodyUsed, in-flight settings');
 })().catch(error => { console.error(error); process.exitCode = 1; });

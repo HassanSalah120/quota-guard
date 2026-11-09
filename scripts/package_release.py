@@ -74,6 +74,11 @@ def main():
         files.update(script.get('css', []))
     popup = source(MANIFEST['action']['default_popup']).decode('utf-8')
     files.update(re.findall(r'(?:src|href)="([^"#]+\.(?:js|css|png))"', popup))
+    # Auxiliary worker imports and extension pages are not listed as content scripts.
+    files.update({'media-settings.js', 'media-worker.js', 'audio-engine.js', 'offscreen.html', 'offscreen.js'})
+    files.add(MANIFEST['side_panel']['default_path'])
+    for page in [MANIFEST['side_panel']['default_path'], 'offscreen.html']:
+        files.update(re.findall(r'(?:src|href)="([^"#]+\.(?:js|css|png))"', source(page).decode('utf-8')))
     entries = {name: source(name) for name in files}
     install = f'''QuotaGuard {VERSION} - Chromium Manifest V3 extension
 
@@ -85,7 +90,7 @@ Install:
 
 Update an existing unpacked installation:
 Extract the new files into your existing extension folder, click Reload on its
-extension card, then refresh open Facebook, X, TikTok and YouTube tabs.
+extension card, then refresh open supported website tabs (including Twitch and Kick).
 Keep the same installation to preserve its locally stored preferences.
 
 Quality depends on formats offered by each video. Audio only is a request on
@@ -96,7 +101,9 @@ Documentation: https://github.com/HassanSalah120/quota-guard#readme
 Releases: https://github.com/HassanSalah120/quota-guard/releases/latest
 License: MIT (see LICENSE)
 '''
+    install += '\nLocal candidate: Twitch live/VOD ceiling changes passed a bounded check.\nKick native quality is BLOCKED in the tested layout; a 360p automatic stream\nis not proof of extension enforcement. See COMPATIBILITY.md for evidence limits.\n'
     entries['INSTALL.txt'] = install.encode('utf-8')
+    entries['COMPATIBILITY.md'] = source('docs/research/core-integration.md')
     extension = DIST / f'quota-guard-v{VERSION}.zip'
     write_zip(extension, entries)
     # Extract only the already validated ZIP, into a new directory for receiver tests.

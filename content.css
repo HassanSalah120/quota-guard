@@ -28,8 +28,8 @@
   position: absolute !important;
   top: auto !important;
   bottom: var(--qg-chip-bottom, 64px) !important;
-  left: auto !important;
-  right: var(--qg-chip-right, 12px) !important;
+  left: var(--qg-chip-left, 12px) !important;
+  right: auto !important;
   z-index: 2147483600 !important;
   display: inline-flex !important;
   align-items: center !important;
