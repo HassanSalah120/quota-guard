@@ -1,6 +1,9 @@
 'use strict';
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const Diagnostics = require('../runtime/diagnostic-manager.js');
+const manifestVersion = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'manifest.json'), 'utf8')).version;
 
 (async () => {
   console.log('Testing QuotaGuard Local Diagnostic Engine (CG-103)...');
@@ -72,7 +75,7 @@ const Diagnostics = require('../runtime/diagnostic-manager.js');
   assert.equal(events.length, 5);
   assert.equal(events[0].platform, 'facebook');
   assert.equal(events[0].outcome, 'success');
-  assert.equal(events[0].version, '1.5.0');
+  assert.equal(events[0].version, manifestVersion);
 
   // 5. Export JSON
   const exported = await Diagnostics.exportRedactedJSON();

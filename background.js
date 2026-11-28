@@ -159,14 +159,27 @@ async function syncBlockingRules() {
 // One writer prevents lost counter updates when several tabs report together.
 let storageQueue = settingsReady;
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (!['qg-stat', 'qg-setting'].includes(message?.type)) return;
+  if (!['qg-stat', 'qg-setting', 'qg-diag-record'].includes(message?.type)) return;
+  if (chrome.runtime.id && sender.id !== chrome.runtime.id) {
+    sendResponse({ok: false});
+    return;
+  }
   let senderSite = null;
   try { senderSite = QuotaGuard.siteForHost(new URL(sender.url || sender.tab?.url).hostname); } catch (_) {}
   const isPopup = ['popup.html','sidepanel.html'].some(file=>sender.url===chrome.runtime.getURL(file));
+  if (message.type === 'qg-diag-record') {
+    if (!senderSite || !message.event || typeof message.event !== 'object' || !globalThis.QuotaGuardDiagnostics) {
+      sendResponse({ok: false});
+      return;
+    }
+    QuotaGuardDiagnostics.recordEvent({...message.event, platform: senderSite})
+      .then(recorded => sendResponse({ok: recorded}), () => sendResponse({ok: false}));
+    return true;
+  }
   const site = message.type === 'qg-stat' ? senderSite : message.site;
   const validStat = message.type === 'qg-stat' && senderSite && Object.hasOwn(QuotaGuard.DEFAULT_STATS, message.field);
   const validSetting = message.type === 'qg-setting' && Object.hasOwn(QuotaGuard.DEFAULTS, site || '') &&
-    (isPopup || senderSite === site) && Object.hasOwn(QuotaGuard.DEFAULTS[site], message.key);
+    (isPopup || (senderSite === site && message.key === 'quality')) && Object.hasOwn(QuotaGuard.DEFAULTS[site], message.key);
   if (!validStat && !validSetting) {
     sendResponse({ok: false});
     return;

@@ -10,7 +10,7 @@
       const result=await chrome.runtime.sendMessage({type:'qg-setting',site,key:'quality',value:select.value});
       if(!result?.ok)state.textContent='Could not save the quality ceiling.';
     };
-    retry.onclick=async()=>{const tab=await target();await chrome.tabs.sendMessage(tab.id,{type:'qg-quality-retry'});};
+    retry.onclick=async()=>{try{const tab=await target();if(tab?.id)await chrome.tabs.sendMessage(tab.id,{type:'qg-quality-retry'});}catch(_){state.textContent='Reload this tab to retry quality selection.';}};
     return {async update(result) {
       const core=result?.core; section.hidden=!core;
       if(!core)return;

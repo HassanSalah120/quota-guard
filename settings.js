@@ -62,7 +62,7 @@
         if (quality === '480') quality = '720';
         if (quality === '240' || quality === '360') quality = '540';
       }
-      if (QUALITY_OPTIONS[site].includes(quality) || (CAPABILITIES[site].qualityAdapter==='native' && /^\d{3,4}$/.test(quality) && Number(quality)<=4320)) value.quality = quality;
+      if (QUALITY_OPTIONS[site].includes(quality) || (CAPABILITIES[site].qualityAdapter==='native' && /^\d{3,4}$/.test(quality) && Number(quality)>=144 && Number(quality)<=4320)) value.quality = quality;
       return [site, value];
     }));
   }

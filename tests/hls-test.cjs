@@ -48,4 +48,39 @@ assert.equal(unlabelledRes.selected, 240);
 assert.ok(unlabelledRes.text.includes('/low.m3u8'));
 assert.ok(!unlabelledRes.text.includes('/high.m3u8'));
 
+// Support streaming ceilings (160p, 1080p, 1440p) and audio-only variants
+const kickStylePlaylist = `#EXTM3U
+#EXT-X-STREAM-INF:BANDWIDTH=128000,CODECS="mp4a.40.2",VIDEO="audio_only"
+/audio.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=300000,RESOLUTION=284x160,CODECS="avc1.4d401e,mp4a.40.2"
+/160p.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=750000,RESOLUTION=640x360,CODECS="avc1.4d401e,mp4a.40.2"
+/360p.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=3500000,RESOLUTION=1920x1080,CODECS="avc1.64002a,mp4a.40.2"
+/1080p.m3u8
+`;
+const cap160 = limit(kickStylePlaylist, '160');
+assert.equal(cap160.selected, 160);
+assert.ok(cap160.text.includes('/160p.m3u8') && !cap160.text.includes('/360p.m3u8'));
+assert.ok(!cap160.text.includes('/audio.m3u8'), 'Audio-only variant must not be mistaken for 240p video');
+const cap1080 = limit(kickStylePlaylist, '1080');
+assert.equal(cap1080.selected, 1080);
+assert.ok(cap1080.text.includes('/1080p.m3u8'));
+const capAudio = limit(kickStylePlaylist, 'audio');
+assert.equal(capAudio.selected, 'audio');
+assert.ok(capAudio.text.includes('/audio.m3u8') && !capAudio.text.includes('/160p.m3u8'));
+
+// Regression: prefer H.264 (avc1) over lower-bandwidth AV1/HEVC/VP9 at equal resolution to avoid hardware decode glitches
+const mixedCodecHls = `#EXTM3U
+#EXT-X-STREAM-INF:BANDWIDTH=180000,RESOLUTION=456x256,CODECS="av01.0.01M.08,mp4a.40.2"
+/256p-av1.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=320000,RESOLUTION=456x256,CODECS="avc1.4d401e,mp4a.40.2"
+/256p-h264.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=1400000,RESOLUTION=1280x720,CODECS="avc1.64001f,mp4a.40.2"
+/720p-h264.m3u8
+`;
+const mixedHlsRes = limit(mixedCodecHls, '360');
+assert.equal(mixedHlsRes.selected, 256);
+assert.ok(mixedHlsRes.text.includes('/256p-h264.m3u8') && !mixedHlsRes.text.includes('/256p-av1.m3u8'));
+
 console.log('PASS: HLS master filtering, portrait/landscape, low fallback, unlabelled bandwidth fallback, unchanged media playlist');

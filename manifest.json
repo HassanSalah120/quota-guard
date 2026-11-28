@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "QuotaGuard \u2014 Video Data Saver",
+  "name": "QuotaGuard — Video Data Saver",
   "version": "1.4.0",
   "description": "Quality ceilings, autoplay controls, tab audio and playback tools for Facebook, X, TikTok, YouTube, Twitch and Kick.",
   "permissions": [
@@ -73,6 +73,7 @@
         "tiktok-quality.js",
         "hls-quality.js",
         "dash-quality.js",
+        "x-quality.js",
         "stream-hook.js",
         "main-guard.js"
       ],
@@ -146,6 +147,8 @@
         "*://*.kick.com/*"
       ],
       "js": [
+        "hls-quality.js",
+        "stream-hook.js",
         "main-guard.js"
       ],
       "run_at": "document_start",

@@ -4,7 +4,13 @@ import path from 'node:path';
 import os from 'node:os';
 import assert from 'node:assert/strict';
 
-const BROWSER_PATH = process.env.QG_BROWSER_PATH || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
+const BROWSER_PATH = process.env.QG_BROWSER_PATH || (
+  process.platform === 'win32'
+    ? 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
+    : (process.platform === 'darwin'
+        ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+        : '/usr/bin/google-chrome')
+);
 const EXT_PATH = process.env.QG_EXTENSION_PATH ? path.resolve(process.env.QG_EXTENSION_PATH) : path.resolve(import.meta.dirname, '..');
 let CDP_PORT;
 
@@ -121,6 +127,20 @@ class CdpSession {
     if (url.includes('/test-size.webm') && this.mediaFixture) {
       body = this.mediaFixture;
       contentType = 'video/webm';
+    } else if (url.includes('/i/api/graphql/')) {
+      body = JSON.stringify({
+        data: {
+          video_info: {
+            duration_millis: 12000,
+            variants: [
+              { bitrate: 432000, content_type: 'video/mp4', url: 'https://video.twimg.com/ext_tw_video/1/pu/vid/avc1/320x568/low.mp4' },
+              { bitrate: 2176000, content_type: 'video/mp4', url: 'https://video.twimg.com/ext_tw_video/1/pu/vid/avc1/720x1280/hd.mp4' },
+              { content_type: 'application/x-mpegURL', url: 'https://video.twimg.com/ext_tw_video/1/pl/master.m3u8' }
+            ]
+          }
+        }
+      });
+      contentType = 'application/json';
     } else if (url.includes('.m3u8')) {
       body = sampleHls;
       contentType = 'application/vnd.apple.mpegurl';
@@ -412,7 +432,23 @@ try {
     await new Promise(r => setTimeout(r, 50));
   }
   assert.equal(activity.activity?.x?.autoplaysBlocked, 1, 'One blocked video must be counted once');
-  console.log('✓ TEST 9: Blocked-video activity recorded without fabricated MB savings');
+  // Verify diagnostic relay wrote real events to chrome.storage.session and detached nodes cannot spoof stats
+  const diagSession = await swSession.eval("chrome.storage.session.get('qg_diagnostics')");
+  assert.ok(Array.isArray(diagSession.qg_diagnostics) && diagSession.qg_diagnostics.length >= 1, 'Diagnostic relay must store events in session storage');
+  await session.eval(`(() => {
+    const fake = document.createElement('video');
+    fake.dispatchEvent(new CustomEvent('qg-autoplay-blocked', {bubbles: true}));
+  })()`);
+  await new Promise(r => setTimeout(r, 150));
+  const afterFake = await swSession.eval("chrome.storage.local.get('activity')");
+  assert.equal(afterFake.activity?.x?.autoplaysBlocked, 1, 'Detached video events must not increment stats');
+  const xMp4Result = await session.eval(`(async () => {
+    const res = await fetch('https://x.com/i/api/graphql/test/TweetDetail');
+    return await res.json();
+  })()`);
+  assert.equal(xMp4Result.data.video_info.variants.filter(v => v.content_type === 'video/mp4').length, 1, 'X 720p MP4 variant must be pruned');
+  assert.ok(xMp4Result.data.video_info.variants.some(v => v.content_type === 'application/x-mpegURL'), 'X HLS variant must remain');
+  console.log('✓ TEST 9: Blocked-video activity, session diagnostics relay, spoof guard, and X MP4 variant pruning verified');
 
   // TEST 10: TikTok Feed API Interception & XGPlayer Bitrate Reduction
   await session.send('Page.navigate', { url: 'https://www.tiktok.com/foryou' });
@@ -766,6 +802,15 @@ try {
     assert.equal(core.requestedQuality,'360');assert.equal(core.state,'verified');
     assert.equal(await session.eval("document.documentElement.getAttribute('data-qg-quality')"),'360','Streaming sites use core ceiling flags');
     const site=host.includes('twitch')?'twitch':'kick';
+    if (site === 'kick') {
+      const kickHls = await session.eval(`(async () => {
+        const res = await fetch('https://fa723fc1b171.us-west-2.playback.live-video.net/api/video/v1/master.m3u8');
+        return { text: await res.text(), hook: !!window.__qgStreamHook, hls: !!window.QuotaGuardHls };
+      })()`);
+      assert.equal(kickHls.hook, true, 'Kick must inject stream-hook.js');
+      assert.equal(kickHls.hls, true, 'Kick must inject hls-quality.js');
+      assert.ok(kickHls.text.includes('/pu/pl/360x640.m3u8') && !kickHls.text.includes('/pu/pl/720x1280.m3u8'), 'Kick HLS master playlist must be capped to 360p');
+    }
     await session.eval(`(()=>{const link=document.createElement('a');link.href='/qg_next_channel';link.id='open-channel';link.textContent='Open channel';link.style.cssText='position:fixed;left:10px;top:10px;z-index:2147483647';link.onclick=event=>{event.preventDefault();history.pushState({},'',link.href);const video=document.createElement('video');video.muted=true;video.loop=true;video.src='https://video.twimg.com/test-size.webm';document.getElementById('test-video').replaceWith(video);video.play().then(()=>window.channelResult='playing',error=>window.channelResult=error.name);};document.body.append(link);})()`);
     const channelLink=await session.eval("(()=>{const r=document.getElementById('open-channel').getBoundingClientRect();return {x:r.x+5,y:r.y+5};})()");
     await session.send('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...channelLink});

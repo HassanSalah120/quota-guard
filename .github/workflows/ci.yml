@@ -37,6 +37,7 @@ jobs:
           node --check tiktok-quality.js
           node --check hls-quality.js
           node --check dash-quality.js
+          node --check x-quality.js
           node --check player-quality.js
           node --check stream-quality.js
           node --check quality-coordinator.js
@@ -45,6 +46,7 @@ jobs:
           node --check media-worker.js
           node --check audio-engine.js
           node --check core-quality-ui.js
+          node --check media-tools-ui.js
           node --check content.js
           node --check background.js
           node --check popup.js

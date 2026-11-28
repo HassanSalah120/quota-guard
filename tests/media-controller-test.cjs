@@ -8,12 +8,20 @@ class Video extends EventTarget {
   getBoundingClientRect() {return {width: 640, height: 360, bottom: 360, right: 640, top: 0, left: 0};}
 }
 const first = new Video('first.mp4'), second = new Video('second.mp4'); second.paused = true;
-let list = [first, second], listener, tick;
+let list = [first, second], listener;
+const intervals = [];
+const tick = () => intervals.forEach(fn => fn && fn());
 const host = process.env.QG_TEST_HOST || 'facebook.com';
+const pipButtons = [];
 const context = vm.createContext({console, location: {hostname: host}, innerWidth: 1280, innerHeight: 720,
   getComputedStyle: () => ({visibility: 'visible', display: 'block'}),
-  document: {querySelectorAll: () => list, createElement: () => ({style: {}, addEventListener() {}, remove() {}})},
-  window: {addEventListener() {}}, setInterval: fn => {tick = fn;}, clearInterval() {},
+  document: {
+    pictureInPictureEnabled: true,
+    documentElement: {append(el) { pipButtons.push(el); }},
+    querySelectorAll: () => list,
+    createElement: () => ({style: {}, listeners: {}, addEventListener(t, fn) { this.listeners[t] = fn; }, focus() {}, remove() {}})
+  },
+  window: {addEventListener() {}}, setInterval: fn => { intervals.push(fn); return intervals.length; }, clearInterval: id => { if (id > 0) intervals[id - 1] = null; },
   chrome: {runtime: {id: 'test', getURL: file => 'chrome-extension://test/'+file, onMessage: {addListener: fn => {listener=fn;}}}, storage: {local: {get: async () => ({})}}}
 });
 for (const name of ['settings.js', 'media-settings.js', 'media-controller.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', name), 'utf8'), context);
@@ -50,6 +58,16 @@ function send(action, extra = {}) {
   listener({type:'qg-tools-command',action:'seek',value:10},{id:'test',url:'chrome-extension://test/sidepanel.html'},value=>{rejected=value;});
   assert.equal(rejected.ok,false,'Non-seekable videos reject seek');
   assert.equal(send('select',{id:'1'}).selection,'1','Manual selection is reported to the panel');
+  // Regression: pipButton recovers clean label and clears onclick after an earlier PiP failure
+  send('pip');
+  const pipBtn = pipButtons[0];
+  first.requestPictureInPicture = async () => { throw new Error('Gesture required'); };
+  await pipBtn.listeners.click();
+  assert.match(pipBtn.textContent, /PiP unavailable/);
+  assert.equal(typeof pipBtn.onclick, 'function');
+  send('pip');
+  assert.equal(pipBtn.textContent, 'Picture-in-Picture', 'PiP button label must reset on retry');
+  assert.equal(pipBtn.onclick, null, 'PiP failure dismiss handler must clear on retry');
   if (host !== 'facebook.com') {
     first.duration=Infinity; first.currentTime=110;
     let start=100, end=140;
@@ -65,6 +83,32 @@ function send(action, extra = {}) {
     send('catch-up');first.paused=true;tick();assert.equal(first.playbackRate,1,'Pausing stops explicit catch-up');
     first.paused=false;send('catch-up');first.currentTime=139;tick();
     assert.equal(send('clear-loop').playback.catchingUp,false,'Catch-up releases near live edge');
+    first.currentTime=110;
+    const syncState = send('sync-live', {value: 3});
+    assert.equal(syncState.playback.catchingUp, true);
+    assert.equal(syncState.playback.catchUpRate, 3);
+    assert.equal(first.playbackRate, 3, 'Fast live sync forces 3x until synced with live edge');
+    first.currentTime=139;tick();
+    assert.equal(first.playbackRate, 1, '3x sync restores 1x once synced within 1.5s of live edge');
+    assert.equal(send('clear-loop').playback.catchingUp, false);
+    // Smart auto-sync: engages adaptively (3x >=15s, 2x >=7s, 1.25x landing) and releases <=1.8s
+    first.currentTime=110;
+    let autoState = send('configure', {preferences: {autoSync: true}});
+    assert.equal(autoState.playback.autoSyncActive, true);
+    assert.equal(first.playbackRate, 3, 'Smart auto-sync accelerates to 3x when >=15s behind live edge');
+    first.currentTime=130; intervals[0]();
+    assert.equal(first.playbackRate, 2, 'Smart auto-sync steps down to 2x at 10s behind edge');
+    first.currentTime=137; intervals[0]();
+    assert.equal(first.playbackRate, 1.25, 'Smart auto-sync tapers to 1.25x near live landing');
+    first.currentTime=138.5; intervals[0]();
+    assert.equal(first.playbackRate, 1, 'Smart auto-sync restores 1x once within 1.8s of live edge');
+    assert.equal(send('clear-loop').playback.autoSyncActive, false);
+    first.currentTime=110;
+    send('speed', {value: 1.5});
+    tick();
+    assert.equal(first.playbackRate, 1.5, 'Manual speed overrides smart auto-sync');
+    send('configure', {preferences: {autoSync: false}});
+    send('speed', {value: 1});
     first.currentTime=110;
     send('speed',{value:2});assert.equal(first.playbackRate,2,'Live catch-up behind edge');
     first.currentTime=139;tick();assert.equal(first.playbackRate,1,'Live catch-up stops at edge');

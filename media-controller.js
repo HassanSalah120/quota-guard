@@ -10,20 +10,87 @@
   let selected = null, chosenId = null, source = '', loop = null;
   let selectedSpeed = null;
   let catchingUp = false;
-  const streamingSite = site === 'twitch' || site === 'kick';
-  function live(video) {return streamingSite && video?.duration === Infinity;}
+  let autoSyncActive = false;
+  let catchUpRate = 1.1;
+  let syncTimer = 0;
+  let manualSpeed = false;
+  let autoSyncCooldownUntil = 0;
+  function live(video) {return video?.duration === Infinity;}
   function liveEdge(video) {return video?.seekable.length ? video.seekable.end(video.seekable.length-1) : null;}
+  function bufferedAheadFor(video) {
+    if (!video?.buffered) return null;
+    for (let index = 0; index < video.buffered.length; index++) {
+      if (video.currentTime >= video.buffered.start(index) && video.currentTime <= video.buffered.end(index)) {
+        return Math.max(0, video.buffered.end(index) - video.currentTime);
+      }
+    }
+    return null;
+  }
+  function pickAutoSyncRate(behindEdge, ahead, active) {
+    if (behindEdge === null || behindEdge <= 1.8) return null;
+    if (ahead !== null && ahead <= 0.45) return null;
+    if (!active && (behindEdge <= 5 || (ahead !== null && ahead <= 1.2))) return null;
+    if (behindEdge >= 15 && (ahead === null || ahead > 2.5)) return 3;
+    if (behindEdge >= 7 && (ahead === null || ahead > 1.5)) return 2;
+    return 1.25;
+  }
+  function stopCatchUp(video) {
+    clearInterval(syncTimer);
+    syncTimer = 0;
+    catchingUp = false;
+    autoSyncActive = false;
+    catchUpRate = 1.1;
+    selectedSpeed = null;
+    manualSpeed = false;
+    if (video) { video.defaultPlaybackRate = 1; video.playbackRate = 1; }
+  }
   function applySpeed(video) {
     if (video && selectedSpeed !== null) {
       const edge = liveEdge(video);
       if (catchingUp && (video.paused || !live(video))) {
-        selectedSpeed = null; catchingUp = false; video.defaultPlaybackRate = 1; video.playbackRate = 1; return;
+        stopCatchUp(video); return;
       }
-      if (live(video) && selectedSpeed > 1 && (edge === null || edge-video.currentTime <= 2)) {
-        selectedSpeed = null; catchingUp = false; video.defaultPlaybackRate = 1; video.playbackRate = 1; return;
+      if (autoSyncActive) {
+        if (!preferences.autoSync || manualSpeed || loop || Date.now() < autoSyncCooldownUntil || edge === null) {
+          stopCatchUp(video); return;
+        }
+        const ahead = bufferedAheadFor(video);
+        const nextRate = pickAutoSyncRate(Math.max(0, edge - video.currentTime), ahead, true);
+        if (nextRate === null) {
+          stopCatchUp(video); return;
+        }
+        catchUpRate = nextRate;
+        selectedSpeed = nextRate;
+      } else {
+        const releaseMargin = catchUpRate >= 2 ? 1.5 : 2;
+        if (live(video) && selectedSpeed > 1 && (edge === null || edge - video.currentTime <= releaseMargin)) {
+          stopCatchUp(video); return;
+        }
+        if (catchingUp && catchUpRate >= 2) {
+          const ahead = bufferedAheadFor(video);
+          if (ahead !== null && ahead <= 0.35 && edge - video.currentTime <= 3) {
+            stopCatchUp(video); return;
+          }
+        }
       }
       video.defaultPlaybackRate = selectedSpeed; video.playbackRate = selectedSpeed;
     }
+  }
+  function evaluateAutoSync(video) {
+    if (!preferences.autoSync || catchingUp || autoSyncActive || selectedSpeed !== null || manualSpeed || loop) return;
+    if (!video || video.paused || !live(video) || Date.now() < autoSyncCooldownUntil) return;
+    const edge = liveEdge(video);
+    if (edge === null) return;
+    const rate = pickAutoSyncRate(Math.max(0, edge - video.currentTime), bufferedAheadFor(video), false);
+    if (rate === null) return;
+    loop = null;
+    catchingUp = true;
+    autoSyncActive = true;
+    catchUpRate = rate;
+    selectedSpeed = rate;
+    applySpeed(video);
+    clearInterval(syncTimer);
+    syncTimer = setInterval(() => applySpeed(selected), 200);
   }
   let preferences = QuotaGuardMedia.normalize();
   const visible = video => {
@@ -58,16 +125,16 @@
     const newSource = candidate?.currentSrc || candidate?.src || '';
     if (candidate !== selected || newSource !== source) {
       if (catchingUp) {
-        if (selected) {selected.defaultPlaybackRate=1; selected.playbackRate=1;}
-        catchingUp=false; selectedSpeed=null;
+        stopCatchUp(selected);
       }
+      autoSyncCooldownUntil = 0;
       selected?.removeEventListener('timeupdate', enforceLoop);
       selected = candidate; source = newSource; loop = null;
       applySpeed(selected);
       selected?.addEventListener('timeupdate', enforceLoop);
     }
     applySpeed(selected);
-
+    evaluateAutoSync(selected);
   }
   globalThis.QuotaGuardMediaSelection={current:()=>{reconcile();return selected;}};
   function seekable(video) {
@@ -81,12 +148,7 @@
   function status() {
     reconcile();
     const edge = liveEdge(selected);
-    let bufferedAhead = null;
-    if (selected?.buffered) for (let index=0;index<selected.buffered.length;index++) {
-      if (selected.currentTime>=selected.buffered.start(index) && selected.currentTime<=selected.buffered.end(index)) {
-        bufferedAhead=Math.max(0,selected.buffered.end(index)-selected.currentTime); break;
-      }
-    }
+    const bufferedAhead = bufferedAheadFor(selected);
     const quality=selected?.getVideoPlaybackQuality?.();
     const diagnostics=selected?{width:selected.videoWidth,height:selected.videoHeight,nativeVolume:selected.volume,
       bufferAhead:bufferedAhead,behindEdge:live(selected)&&edge!==null?Math.max(0,edge-selected.currentTime):null,
@@ -95,34 +157,51 @@
       totalFrames:Number.isFinite(quality?.totalVideoFrames)?quality.totalVideoFrames:null}:null;
     return {ok: true, site, preferences, core:globalThis.QuotaGuardCore?.status(selected) || null, selection: chosenId || 'auto', selected: selected ? ids.get(selected) : null,
       videos: videos().map(({video, id}, index) => ({id, label: `Video ${index+1} · ${video.videoWidth || '?'}×${video.videoHeight || '?'}${video.paused ? ' · paused' : ' · playing'}${visible(video) ? '' : ' · offscreen'}`})),
-      playback: selected ? {diagnostics,catchingUp,live:live(selected), liveEdge:live(selected)?liveEdge(selected):null, paused: selected.paused, rate: selected.playbackRate, muted: selected.muted, time: selected.currentTime,
+      playback: selected ? {diagnostics,catchingUp,autoSyncActive,catchUpRate:catchingUp?catchUpRate:null,live:live(selected), liveEdge:live(selected)?liveEdge(selected):null, paused: selected.paused, rate: selected.playbackRate, muted: selected.muted, time: selected.currentTime,
         seekable: seekable(selected), loop, pip: !!document.pictureInPictureEnabled && !selected.disablePictureInPicture, pipActive: document.pictureInPictureElement === selected} : null};
   }
   function command(message) {
     reconcile();
     if (message.action === 'select') {chosenId = message.id === 'auto' ? null : String(message.id); reconcile(); return;}
-    if (message.action === 'configure') {preferences = QuotaGuardMedia.normalize(message.preferences); return;}
+    if (message.action === 'configure') {
+      preferences = QuotaGuardMedia.normalize(message.preferences);
+      if (!preferences.autoSync && autoSyncActive) stopCatchUp(selected);
+      else { autoSyncCooldownUntil = 0; reconcile(); }
+      return;
+    }
     const video = selected;
     if (!video) throw new Error('No video found. Open a supported player first.');
     if (message.action === 'speed') {
       const rate = Number(message.value);
       if (!Number.isFinite(rate) || rate < .25 || rate > 4) throw new Error('Speed must be between 0.25× and 4×.');
-      catchingUp = false;
+      clearInterval(syncTimer); syncTimer = 0;
+      catchingUp = false; autoSyncActive = false;
+      manualSpeed = rate !== 1;
+      autoSyncCooldownUntil = rate === 1 ? Date.now() + 20000 : 0;
       selectedSpeed = rate;
       applySpeed(video);
-    } else if (message.action === 'catch-up') {
-      if (catchingUp) {catchingUp=false; selectedSpeed=null; video.defaultPlaybackRate=1; video.playbackRate=1; return;}
-      if (!live(video) || liveEdge(video) === null || liveEdge(video)-video.currentTime<=2 || video.paused) throw new Error('Catch-up needs a playing live stream behind its available edge.');
-      loop=null; catchingUp=true; selectedSpeed=1.1; applySpeed(video);
+    } else if (message.action === 'catch-up' || message.action === 'sync-live') {
+      const targetRate = message.action === 'sync-live'
+        ? ([2, 3, 4].includes(Number(message.value)) ? Number(message.value) : 3)
+        : 1.1;
+      if (catchingUp && !autoSyncActive && catchUpRate === targetRate) {
+        stopCatchUp(video); autoSyncCooldownUntil = Date.now() + 15000; return;
+      }
+      const margin = targetRate >= 2 ? 1.5 : 2;
+      if (!live(video) || liveEdge(video) === null || liveEdge(video)-video.currentTime<=margin || video.paused) throw new Error('Catch-up needs a playing live stream behind its available edge.');
+      loop=null; manualSpeed=false; autoSyncActive=false; catchingUp=true; catchUpRate=targetRate; selectedSpeed=targetRate; autoSyncCooldownUntil=0; applySpeed(video);
+      clearInterval(syncTimer);
+      syncTimer = setInterval(() => applySpeed(selected), 200);
     } else if (message.action === 'go-live') {
       if (!live(video) || liveEdge(video) === null) throw new Error('Live edge is unavailable for this player.');
-      loop = null; catchingUp=false; selectedSpeed = null; video.defaultPlaybackRate = 1; video.playbackRate = 1;
+      manualSpeed = false; autoSyncCooldownUntil = 0; loop = null; stopCatchUp(video);
       video.currentTime = Math.max(video.seekable.start(video.seekable.length-1), liveEdge(video)-.5);
     } else if (message.action === 'mute') video.muted = !video.muted;
     else if (message.action === 'clear-loop') loop = null;
     else if (['seek', 'loop-a', 'loop-b'].includes(message.action)) {
       if (!seekable(video)) throw new Error('Seeking and looping are unavailable for this live or non-seekable video.');
-      if (catchingUp) {catchingUp=false; selectedSpeed=null; video.defaultPlaybackRate=1; video.playbackRate=1;}
+      if (catchingUp) stopCatchUp(video);
+      if (message.action === 'seek') autoSyncCooldownUntil = Date.now() + 30000;
       if (message.action === 'seek') {
         const delta = Number(message.value);
         if (![-10, 10].includes(delta)) throw new Error('Invalid seek.');
@@ -162,6 +241,8 @@
         if (message.action === 'pip') {
           reconcile();
           if (!selected || !document.pictureInPictureEnabled || selected.disablePictureInPicture) throw new Error('Picture-in-Picture is unavailable for this player.');
+          pipButton.textContent = 'Picture-in-Picture';
+          pipButton.onclick = null;
           document.documentElement.append(pipButton);
           pipButton.focus();
         } else command(message);
@@ -171,11 +252,15 @@
   });
   chrome.storage.local.get('mediaTools').then(stored => {preferences = QuotaGuardMedia.normalize(stored.mediaTools?.[site]); reconcile();});
   chrome.storage.onChanged?.addListener((changes,area)=>{
-    if(area==='local' && changes.mediaTools) preferences=QuotaGuardMedia.normalize(changes.mediaTools.newValue?.[site]);
+    if(area==='local' && changes.mediaTools) {
+      preferences=QuotaGuardMedia.normalize(changes.mediaTools.newValue?.[site]);
+      if (!preferences.autoSync && autoSyncActive) stopCatchUp(selected);
+      else { autoSyncCooldownUntil = 0; reconcile(); }
+    }
   });
   const timer = setInterval(reconcile, 750);
   window.addEventListener('pagehide', () => {
-    clearInterval(timer); pipButton.remove(); selected?.removeEventListener('timeupdate', enforceLoop);
+    clearInterval(timer); clearInterval(syncTimer); pipButton.remove(); selected?.removeEventListener('timeupdate', enforceLoop);
     for (const [video, listener] of watched) {
       video.removeEventListener('loadstart', listener); video.removeEventListener('play', listener);
     }

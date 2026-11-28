@@ -189,55 +189,63 @@
       const q = document.documentElement?.getAttribute('data-qg-quality') || '360';
       if (q === 'auto') return;
 
-      const player = document.getElementById('movie_player') || document.querySelector('.html5-video-player');
-      if (!player || typeof player.setPlaybackQualityRange !== 'function') return;
+      const players = [...new Set([
+        document.getElementById('movie_player'),
+        ...document.querySelectorAll('.html5-video-player')
+      ].filter(Boolean))];
+      if (!players.length) return;
 
-      const available = typeof player.getAvailableQualityLevels === 'function'
-        ? player.getAvailableQualityLevels()
-        : null;
+      for (const player of players) {
+        if (typeof player.setPlaybackQualityRange !== 'function') continue;
 
-      const bestLevel = window.QuotaGuardYouTube?.pickBestQualityLevel
-        ? window.QuotaGuardYouTube.pickBestQualityLevel(available, q)
-        : (q === 'audio' ? 'tiny' : (window.QuotaGuardYouTube?.getQualityString ? window.QuotaGuardYouTube.getQualityString(q) : 'medium'));
+        const available = typeof player.getAvailableQualityLevels === 'function'
+          ? player.getAvailableQualityLevels()
+          : null;
 
-      player.setPlaybackQualityRange(bestLevel, bestLevel);
-      if (typeof player.setPlaybackQuality === 'function') {
-        player.setPlaybackQuality(bestLevel);
-      }
+        const bestLevel = window.QuotaGuardYouTube?.pickBestQualityLevel
+          ? window.QuotaGuardYouTube.pickBestQualityLevel(available, q)
+          : (q === 'audio' ? 'tiny' : (window.QuotaGuardYouTube?.getQualityString ? window.QuotaGuardYouTube.getQualityString(q) : 'medium'));
 
-      // Update badge attribute and notify
-      const numericTarget = window.QuotaGuardYouTube?.QUALITY_MAP?.[bestLevel] || q;
-      const status = q === 'audio' ? 'Lowest video target (144p) requested for audio mode' : `${numericTarget}p target requested`;
-      if (document.documentElement?.getAttribute('data-qg-quality-applied') !== status) {
-        document.documentElement?.setAttribute('data-qg-quality-applied', status);
-        try {
-          document.dispatchEvent(new CustomEvent('qg-cap-applied', {
-            detail: { type: 'youtube', quality: q === 'audio' ? '144' : numericTarget, requestedMode: q, time: Date.now() }
-          }));
-        } catch (_) {}
-      }
+        player.setPlaybackQualityRange(bestLevel, bestLevel);
+        if (typeof player.setPlaybackQuality === 'function') {
+          player.setPlaybackQuality(bestLevel);
+        }
 
-      if (!player.__qgQualityHooked && typeof player.addEventListener === 'function') {
-        player.__qgQualityHooked = true;
-        player.addEventListener('onPlaybackQualityChange', (newQuality) => {
-          const currentTarget = document.documentElement?.getAttribute('data-qg-quality') || '360';
-          if (currentTarget === 'auto') return;
-          const desired = window.QuotaGuardYouTube?.pickBestQualityLevel
-            ? window.QuotaGuardYouTube.pickBestQualityLevel(player.getAvailableQualityLevels?.(), currentTarget)
-            : 'medium';
-          if (newQuality !== desired) {
-            player.setPlaybackQualityRange(desired, desired);
-            if (typeof player.setPlaybackQuality === 'function') player.setPlaybackQuality(desired);
-          }
-        });
+        const numericTarget = window.QuotaGuardYouTube?.QUALITY_MAP?.[bestLevel] || q;
+        const status = q === 'audio' ? 'Lowest video target (144p) requested for audio mode' : `${numericTarget}p target requested`;
+        if (document.documentElement?.getAttribute('data-qg-quality-applied') !== status) {
+          document.documentElement?.setAttribute('data-qg-quality-applied', status);
+          try {
+            document.dispatchEvent(new CustomEvent('qg-cap-applied', {
+              detail: { type: 'youtube', quality: q === 'audio' ? '144' : numericTarget, requestedMode: q, time: Date.now() }
+            }));
+          } catch (_) {}
+        }
+
+        if (!player.__qgQualityHooked && typeof player.addEventListener === 'function') {
+          player.__qgQualityHooked = true;
+          player.addEventListener('onPlaybackQualityChange', (newQuality) => {
+            const currentTarget = document.documentElement?.getAttribute('data-qg-quality') || '360';
+            if (currentTarget === 'auto') return;
+            const desired = window.QuotaGuardYouTube?.pickBestQualityLevel
+              ? window.QuotaGuardYouTube.pickBestQualityLevel(player.getAvailableQualityLevels?.(), currentTarget)
+              : 'medium';
+            if (newQuality !== desired) {
+              player.setPlaybackQualityRange(desired, desired);
+              if (typeof player.setPlaybackQuality === 'function') player.setPlaybackQuality(desired);
+            }
+          });
+        }
       }
     } catch (_) {}
   }
 
-  window.addEventListener('yt-navigate-finish', enforceYouTubeQuality);
-  window.addEventListener('yt-player-updated', enforceYouTubeQuality);
-  window.addEventListener('yt-navigate-start', () => {
-    enforceYouTubeQuality();
-  });
-  setInterval(enforceYouTubeQuality, 2000);
+  if (/(^|\.)youtube\.com$|^youtu\.be$/i.test(location.hostname)) {
+    window.addEventListener('yt-navigate-finish', enforceYouTubeQuality);
+    window.addEventListener('yt-player-updated', enforceYouTubeQuality);
+    window.addEventListener('yt-navigate-start', enforceYouTubeQuality);
+    document.addEventListener('loadedmetadata', enforceYouTubeQuality, true);
+    document.addEventListener('play', enforceYouTubeQuality, true);
+    setInterval(enforceYouTubeQuality, 2000);
+  }
 })();

@@ -7,8 +7,10 @@
 
   function parseGearResolution(gearName) {
     if (typeof gearName !== 'string') return null;
-    const m = gearName.match(/(\d+)/);
-    return m ? Number(m[1]) : null;
+    const m = gearName.match(/(?:^|[_-])(\d{3,4})(?:p|[_-]|$)/i);
+    if (!m) return null;
+    const value = Number(m[1]);
+    return value >= 144 && value <= 4320 ? value : null;
   }
 
   function parseResolution(item) {
@@ -44,6 +46,15 @@
     return null;
   }
 
+  function isHevcVariant(item) {
+    if (!item || typeof item !== 'object') return false;
+    if (item.is_bytevc1 === 1 || item.CodecType === 1 || item.codec_type === 1) return true;
+    const gear = String(item.GearName || item.gear_name || item.gearName || '');
+    const addr = item.PlayAddr || item.play_addr || item.playAddr;
+    const urlText = Array.isArray(addr?.UrlList || addr?.url_list) ? (addr.UrlList || addr.url_list).join(' ') : String(addr || '');
+    return /bytevc1|h265|hev1|hvc1/i.test(`${gear} ${urlText}`);
+  }
+
   function pruneVideoObject(videoObj, targetQuality) {
     if (!videoObj || typeof videoObj !== 'object') return { changed: false, selected: null };
     const target = Number(targetQuality) || 360;
@@ -59,42 +70,50 @@
         const mapped = list.map(item => {
           const res = parseResolution(item) || 720;
           const bitrate = Number(item.Bitrate || item.bit_rate || item.bitrate) || 0;
-          return { item, res, bitrate };
+          const isHevc = isHevcVariant(item);
+          return { item, res, bitrate, isHevc };
         });
-
-        // Sort ascending by resolution then bitrate
-        mapped.sort((a, b) => a.res - b.res || a.bitrate - b.bitrate);
 
         const eligible = mapped.filter(m => m.res <= target);
         let selected = null;
-        let chosenItem = null;
+        let chosenEntry = null;
 
         if (eligible.length > 0) {
-          chosenItem = eligible[eligible.length - 1].item;
-          selected = eligible[eligible.length - 1].res;
-          const eligibleSet = new Set(eligible.map(e => e.item));
+          // Highest eligible resolution; at equal resolution prefer H.264 over ByteVC1 for decoder stability.
+          eligible.sort((a, b) => b.res - a.res || Number(a.isHevc) - Number(b.isHevc) || a.bitrate - b.bitrate);
+          chosenEntry = eligible[0];
+          selected = chosenEntry.res;
+          const hasH264 = eligible.some(e => !e.isHevc);
+          const eligibleSet = new Set((hasH264 ? eligible.filter(e => !e.isHevc) : eligible).map(e => e.item));
           videoObj[infoKey] = list.filter(item => eligibleSet.has(item));
         } else {
-          // If all streams exceed target (e.g. target is 360p or 480p, but TikTok's lowest server
-          // encode is 540p), lock to the absolute lowest stream variant available on ByteDance CDN.
-          chosenItem = mapped[0].item;
-          selected = mapped[0].res;
-          videoObj[infoKey] = [mapped[0].item];
+          // Lowest available stream above target, preferring H.264 at equal resolution.
+          mapped.sort((a, b) => a.res - b.res || Number(a.isHevc) - Number(b.isHevc) || a.bitrate - b.bitrate);
+          chosenEntry = mapped[0];
+          selected = chosenEntry.res;
+          videoObj[infoKey] = [chosenEntry.item];
         }
 
-        // Full metadata synchronization for ByteDance XGPlayer
+        const chosenItem = chosenEntry.item;
+        const chosenIsHevc = chosenEntry.isHevc;
+
+        // Full metadata synchronization for ByteDance XGPlayer without mixing H.264 and ByteVC1 URLs
         const chosenAddr = chosenItem.PlayAddr || chosenItem.play_addr || chosenItem.playAddr;
         const chosenUrls = chosenAddr?.UrlList || chosenAddr?.url_list || [];
         const chosenUrl = chosenUrls[0] || (typeof chosenAddr === 'string' ? chosenAddr : null);
 
         if (chosenUrl) {
-          const addrKeys = [
-            'playAddr', 'play_addr',
-            'playAddrH264', 'play_addr_h264',
-            'playAddrBytevc1', 'play_addr_bytevc1',
-            'downloadAddr', 'download_addr'
-          ];
-          for (const key of addrKeys) {
+          const commonKeys = ['playAddr', 'play_addr', 'downloadAddr', 'download_addr'];
+          const matchedCodecKeys = chosenIsHevc
+            ? ['playAddrBytevc1', 'play_addr_bytevc1']
+            : ['playAddrH264', 'play_addr_h264'];
+          const mismatchedCodecKeys = chosenIsHevc
+            ? ['playAddrH264', 'play_addr_h264']
+            : ['playAddrBytevc1', 'play_addr_bytevc1'];
+          for (const key of mismatchedCodecKeys) {
+            if (key in videoObj) delete videoObj[key];
+          }
+          for (const key of [...commonKeys, ...matchedCodecKeys]) {
             if (videoObj[key]) {
               if (typeof videoObj[key] === 'string') {
                 videoObj[key] = chosenUrl;
@@ -133,9 +152,11 @@
     let anyChanged = false;
     let lastSelected = null;
 
+    let handledVideo = false;
     if (node.video && typeof node.video === 'object') {
       const res = pruneVideoObject(node.video, targetQuality);
       if (res.changed) { anyChanged = true; lastSelected = res.selected; }
+      handledVideo = true;
     } else if (node.bitrateInfo || node.bit_rate) {
       const res = pruneVideoObject(node, targetQuality);
       if (res.changed) { anyChanged = true; lastSelected = res.selected; }
@@ -143,6 +164,7 @@
 
     // Traverse arrays and child objects with bounded depth 25
     for (const key of Object.keys(node)) {
+      if (handledVideo && key === 'video') continue;
       const child = node[key];
       if (child && typeof child === 'object') {
         const sub = pruneRecursive(child, targetQuality, depth + 1, seen);

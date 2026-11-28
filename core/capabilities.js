@@ -169,7 +169,7 @@
     },
     kick: {
       live_stream: Object.freeze({
-        qualityCeiling: 'partial', // Blocked if native menu is custom Canvas/WebGL overlay
+        qualityCeiling: 'supported', // Enforced via scoped IVS Worker HLS manifest filtering
         autoplayBlock: 'supported',
         preloadControl: 'partial',
         offscreenPause: 'unsupported',
@@ -178,7 +178,7 @@
         measurement: 'partial'
       }),
       vod: Object.freeze({
-        qualityCeiling: 'partial',
+        qualityCeiling: 'supported',
         autoplayBlock: 'supported',
         preloadControl: 'partial',
         offscreenPause: 'supported',

@@ -23,6 +23,15 @@
   let windowStart = 0;
   let windowCount = 0;
   let currentLevel = 'basic'; // 'off' | 'basic' | 'detailed'
+  let writeQueue = Promise.resolve();
+
+  function extensionVersion() {
+    try {
+      return (typeof chrome !== 'undefined' && chrome.runtime?.getManifest?.()?.version) || '1.4.0';
+    } catch {
+      return '1.4.0';
+    }
+  }
 
   /**
    * Sanitize an arbitrary URL to origin + path without queries, hashes, or tokens.
@@ -66,12 +75,15 @@
   }
 
   /**
-   * Determine whether storage.session is available and usable.
+   * Determine whether storage.session is available and usable in this context.
+   * Content scripts run on http(s): origins where session storage is restricted to trusted contexts.
    */
   function hasSessionStorage() {
-    return typeof chrome !== 'undefined' &&
-           typeof chrome.storage !== 'undefined' &&
-           typeof chrome.storage.session !== 'undefined';
+    if (typeof chrome === 'undefined' || !chrome.storage?.session) return false;
+    if (typeof location !== 'undefined' && location.protocol !== 'chrome-extension:' && location.protocol !== 'moz-extension:') {
+      return false;
+    }
+    return true;
   }
 
   /**
@@ -125,6 +137,14 @@
    * @param {'basic'|'detailed'} [event.level] - Event severity/detail level
    * @returns {Promise<boolean>} Whether event was recorded
    */
+  function canRelayToWorker() {
+    return typeof chrome !== 'undefined' &&
+           typeof chrome.runtime !== 'undefined' &&
+           typeof chrome.runtime.sendMessage === 'function' &&
+           typeof window !== 'undefined' &&
+           !hasSessionStorage();
+  }
+
   async function recordEvent(event) {
     if (currentLevel === 'off') return false;
     const reqLevel = event.level || 'basic';
@@ -140,6 +160,16 @@
       return false; // throttled
     }
 
+    // Content scripts cannot access TRUSTED_CONTEXTS_ONLY session storage; relay to background worker.
+    if (canRelayToWorker()) {
+      try {
+        const res = await chrome.runtime.sendMessage({ type: 'qg-diag-record', event });
+        if (res?.ok) return true;
+      } catch {
+        // Fall through to local memory buffer if worker is unavailable.
+      }
+    }
+
     const entry = Object.freeze({
       id: `evt_${now}_${Math.random().toString(36).slice(2, 7)}`,
       timestamp: now,
@@ -151,15 +181,18 @@
         : 'bypass',
       reasonCode: String(event.reasonCode || 'UNSPECIFIED').slice(0, 48),
       details: sanitizeDetails(event.details),
-      version: '1.5.0'
+      version: extensionVersion()
     });
 
-    memoryBuffer.push(entry);
-    if (memoryBuffer.length > MAX_EVENTS) {
-      memoryBuffer = memoryBuffer.slice(-MAX_EVENTS);
-    }
-
-    await persistBuffer();
+    writeQueue = writeQueue.catch(() => {}).then(async () => {
+      await loadBuffer();
+      memoryBuffer.push(entry);
+      if (memoryBuffer.length > MAX_EVENTS) {
+        memoryBuffer = memoryBuffer.slice(-MAX_EVENTS);
+      }
+      await persistBuffer();
+    });
+    await writeQueue;
     return true;
   }
 
@@ -205,7 +238,7 @@
     const events = await getEvents();
     return JSON.stringify({
       generator: 'QuotaGuard Diagnostic Engine',
-      version: '1.5.0',
+      version: extensionVersion(),
       exportedAt: new Date().toISOString(),
       eventCount: events.length,
       events

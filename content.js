@@ -22,7 +22,11 @@
     if (mediaSizes.size > 60) mediaSizes.delete(mediaSizes.keys().next().value);
   }
   document.addEventListener('qg-media-bytes', event => {
-    rememberMediaSize(event.detail?.url, 'buffered', event.detail?.bytes);
+    const detail = event.detail;
+    if (!detail || typeof detail !== 'object') return;
+    const url = Object.hasOwn(detail, 'url') ? detail.url : null;
+    const bytes = Object.hasOwn(detail, 'bytes') ? detail.bytes : null;
+    rememberMediaSize(url, 'buffered', bytes);
   });
   const supportsPlaybackControls = QuotaGuard.CAPABILITIES[SITE].playbackControls;
 
@@ -32,6 +36,26 @@
   }
 
   function protect() { return supportsPlaybackControls && settingsLoaded && settings.enabled && settings.stopAutoplay && !settings.strictBlock; }
+  let savedYtQuality = null;
+  let wroteYtQuality = false;
+  function syncYouTubePreference() {
+    if (SITE !== 'youtube' || typeof localStorage === 'undefined') return;
+    try {
+      const capping = settingsLoaded && settings.enabled && !settings.strictBlock && settings.quality !== 'auto';
+      if (capping) {
+        if (!wroteYtQuality) savedYtQuality = localStorage.getItem('yt-player-quality');
+        const level = settings.quality === 'audio' ? 'tiny'
+          : (globalThis.QuotaGuardYouTube?.getQualityString ? QuotaGuardYouTube.getQualityString(settings.quality) : 'medium');
+        const now = Date.now();
+        localStorage.setItem('yt-player-quality', JSON.stringify({ data: level, expiration: now + 86400000, creation: now }));
+        wroteYtQuality = true;
+      } else if (wroteYtQuality) {
+        if (savedYtQuality === null) localStorage.removeItem('yt-player-quality');
+        else localStorage.setItem('yt-player-quality', savedYtQuality);
+        wroteYtQuality = false;
+      }
+    } catch (_) {}
+  }
   function setRootFlag() {
     const root = document.documentElement;
     if (root) {
@@ -42,6 +66,7 @@
       root.setAttribute('data-qg-enabled', settingsLoaded && settings.enabled && !settings.strictBlock ? 'yes' : 'no');
       root.setAttribute('data-qg-quality', settingsLoaded && settings.enabled && !settings.strictBlock ? settings.quality : 'auto');
     }
+    syncYouTubePreference();
   }
 
   // Count a source once per video element, rather than once per DOM sweep.
@@ -53,7 +78,7 @@
     chrome.runtime.sendMessage({type: 'qg-stat', field}).catch(() => {});
   }
   function recordBlocked(video) {
-    if (isVideoElement(video) && protect()) {
+    if (isVideoElement(video) && video.isConnected && protect()) {
       recordOnce(video, blockedSources, 'autoplaysBlocked');
       globalThis.QuotaGuardDiagnostics?.recordEvent({
         platform: SITE,
@@ -67,7 +92,9 @@
 
   document.addEventListener('qg-cap-applied', event => {
     if (!settings.enabled || settings.strictBlock) return;
-    const q = event.detail?.quality || settings.quality;
+    const detail = event.detail;
+    const rawQ = detail && typeof detail === 'object' && Object.hasOwn(detail, 'quality') ? String(detail.quality) : '';
+    const q = /^(?:audio|\d{3,4}|SD)$/.test(rawQ) ? rawQ : settings.quality;
     globalThis.QuotaGuardDiagnostics?.recordEvent({
       platform: SITE,
       surface: globalThis.QuotaGuardCapabilities ? QuotaGuardCapabilities.detectSurface(SITE, location.pathname) : 'default',
@@ -144,10 +171,17 @@
     const scaleY = (parent.height / container.offsetHeight) || 1;
     const clearance = SITE === 'youtube' ? 50 : SITE === 'tiktok' ? 86 : 64;
     const bottom = Math.min(clearance, Math.max(8, frame.height / scaleY / 3));
-    badge.style.setProperty('--qg-chip-left', `${Math.max(0, (frame.left - parent.left) / scaleX) + 12}px`);
-    badge.style.removeProperty('--qg-chip-right');
-    badge.style.setProperty('--qg-chip-bottom', `${Math.max(0, (parent.bottom - frame.bottom) / scaleY) + bottom}px`);
-    badge.style.setProperty('--qg-chip-max', `${Math.max(24, frame.width / scaleX - 24)}px`);
+    const chipLeft = Math.max(0, (frame.left - parent.left) / scaleX) + 12;
+    const chipBottom = Math.max(0, (parent.bottom - frame.bottom) / scaleY) + bottom;
+    const chipMax = Math.max(24, frame.width / scaleX - 24);
+    const layoutKey = `${Math.round(chipLeft)},${Math.round(chipBottom)},${Math.round(chipMax)}`;
+    if (badge.__qgLayoutKey !== layoutKey) {
+      badge.__qgLayoutKey = layoutKey;
+      badge.style.setProperty('--qg-chip-left', `${chipLeft}px`);
+      badge.style.removeProperty('--qg-chip-right');
+      badge.style.setProperty('--qg-chip-bottom', `${chipBottom}px`);
+      badge.style.setProperty('--qg-chip-max', `${chipMax}px`);
+    }
 
     const label = status.actualResolution ? `${status.actualResolution}p` : (text.match(/^(\d+p|SD|Audio)/)?.[1] || 'Quality');
     const qualityLabel = badge.querySelector('.qg-badge-quality');

@@ -10,8 +10,11 @@ let rules=[];
 const messages = [];
 const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
 const chrome = {
-  runtime: {onInstalled: event(), onStartup: event(), onMessage: event(), getURL: p => 'chrome-extension://test/' + p, getManifest: () => manifest},
-  storage: {onChanged: event(), local: {
+  runtime: {id: 'qg-test-id', onInstalled: event(), onStartup: event(), onMessage: event(), getURL: p => 'chrome-extension://test/' + p, getManifest: () => manifest},
+  storage: {onChanged: event(), session: {
+    get: async key => ({ [key]: structuredClone(data[key]) }),
+    set: async values => { for (const [key, value] of Object.entries(values)) data[key] = structuredClone(value); }
+  }, local: {
     get: async key => Object.fromEntries((Array.isArray(key)?key:[key]).map(k=>[k,structuredClone(data[k])])),
     set: async values => { for (const [key, value] of Object.entries(values)) data[key] = structuredClone(value); }
   }},
@@ -24,7 +27,7 @@ const context = vm.createContext({chrome, console, URL});
 context.importScripts = file => vm.runInContext(fs.readFileSync(path.join(dir, file), 'utf8'), context);
 vm.runInContext(fs.readFileSync(path.join(dir, 'background.js'), 'utf8'), context);
 function send(message, sender) { return new Promise(resolve => chrome.runtime.onMessage.listeners.forEach(listener => listener(message, sender, resolve))); }
-const sender = {url: 'https://x.com/video', tab: {id: 1}};
+const sender = {id: 'qg-test-id', url: 'https://x.com/video', tab: {id: 1}};
 
 (async () => {
   await Promise.all(Array.from({length: 40}, () => send({type: 'qg-stat', field: 'videosCapped'}, sender)));
@@ -35,13 +38,21 @@ const sender = {url: 'https://x.com/video', tab: {id: 1}};
     send({type: 'qg-setting', site: 'x', key: 'preventPreload', value: false}, sender)
   ]);
   assert.equal(data.settings.x.quality, '240');
-  assert.equal(data.settings.x.preventPreload, false);
+  assert.equal(data.settings.x.preventPreload, true, 'Content scripts can only mutate quality, not enabled/preload/strictBlock');
+  assert.equal((await send({type: 'qg-setting', site: 'x', key: 'strictBlock', value: true}, sender)).ok, false);
+  assert.equal((await send({type: 'qg-setting', site: 'x', key: 'quality', value: '240'}, {id: 'other-ext', url: 'https://x.com/video'})).ok, false);
   assert.equal((await send({type: 'qg-setting', site: 'facebook', key: 'enabled', value: false}, sender)).ok, false);
   assert.equal((await send({type: 'qg-stat', field: 'mbSavedEst'}, sender)).ok, false);
-  assert.equal((await send({type: 'qg-stat', field: 'videosCapped'}, {url: 'https://unrelated.example'})).ok, false);
+  assert.equal((await send({type: 'qg-stat', field: 'videosCapped'}, {id: 'qg-test-id', url: 'https://unrelated.example'})).ok, false);
   assert.equal((await send({type: 'qg-setting', site: 'x', key: 'quality', value: 'garbage'}, sender)).ok, false);
+  assert.equal(context.QuotaGuard.normalize({twitch: {quality: '000'}}).twitch.quality, '360', 'Sub-144p numeric strings must be rejected');
 
-  const popup={url:chrome.runtime.getURL('popup.html')};
+  assert.equal((await send({type: 'qg-diag-record', event: {operation: 'manifest_filter', outcome: 'success', reasonCode: 'TEST_RELAY'}}, sender)).ok, true);
+  assert.equal(data.qg_diagnostics?.length, 1, 'Diagnostics relay must persist into session storage');
+  assert.equal(data.qg_diagnostics[0].platform, 'x');
+  assert.equal((await send({type: 'qg-diag-record', event: {operation: 'manifest_filter'}}, {id: 'qg-test-id', url: 'https://unrelated.example'})).ok, false);
+
+  const popup={id: 'qg-test-id', url:chrome.runtime.getURL('popup.html')};
   await Promise.all([send({type:'qg-setting',site:'twitch',key:'quality',value:'360'},popup),send({type:'qg-setting',site:'kick',key:'strictBlock',value:true},popup)]);
   assert.equal(data.settings.twitch.quality,'360');assert.equal(data.settings.kick.strictBlock,true);assert.equal(data.mediaTools.twitch.volume,63);
   chrome.storage.onChanged.listeners.forEach(fn=>fn({settings:{newValue:data.settings}},'local'));

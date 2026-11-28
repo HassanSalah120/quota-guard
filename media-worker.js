@@ -7,7 +7,7 @@
   async function offscreen(create) {
     if ((await chrome.runtime.getContexts({contextTypes: ['OFFSCREEN_DOCUMENT'], documentUrls: [chrome.runtime.getURL('offscreen.html')]})).length) return true;
     if (!create) return false;
-    if (!creating) creating = chrome.offscreen.createDocument({url: 'offscreen.html', reasons: ['USER_MEDIA'], justification: 'Process explicitly enabled tab audio locally and play it back.'}).finally(() => {creating = null;});
+    if (!creating) creating = chrome.offscreen.createDocument({url: 'offscreen.html', reasons: ['USER_MEDIA', 'AUDIO_PLAYBACK'], justification: 'Process explicitly enabled tab audio locally and play it back.'}).finally(() => {creating = null;});
     await creating; return true;
   }
   async function audio(message) {
@@ -30,7 +30,7 @@
       await settingsReady;
       if (!Number.isInteger(message.tabId) || message.tabId < 0) throw new Error('Invalid tab.');
       const tab = await chrome.tabs.get(message.tabId);
-      const site = QuotaGuard.siteForHost(new URL(tab.url).hostname);
+      const site = tab?.url ? QuotaGuard.siteForHost(new URL(tab.url).hostname) : null;
       if (!site) throw new Error('Select a supported website tab.');
       if (message.type === 'qg-tools-connect') {
         try {
@@ -39,7 +39,7 @@
         } catch (_) {}
         await chrome.scripting.executeScript({target:{tabId:message.tabId},world:'MAIN',files:['main-guard.js']});
         await chrome.scripting.insertCSS({target:{tabId:message.tabId},files:['content.css']});
-        await chrome.scripting.executeScript({target:{tabId:message.tabId},files:['settings.js','quality.js','player-quality.js','stream-quality.js','quality-coordinator.js','content.js','media-settings.js','media-controller.js']});
+        await chrome.scripting.executeScript({target:{tabId:message.tabId},files:['settings.js','core/capabilities.js','core/playback-state.js','runtime/diagnostic-manager.js','quality.js','player-quality.js','stream-quality.js','quality-coordinator.js','content.js','media-settings.js','media-controller.js']});
         return {ok:true};
       }
       if (message.type === 'qg-audio') return audio(message);

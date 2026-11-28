@@ -25,5 +25,11 @@ async function tick(delta){const end=now+delta;while(true){const entry=[...timer
  c.update(video,{...Q.normalize().twitch,quality:'auto'});await tick(5000);assert.equal(c.attempts,0);
  c.update(video,Q.normalize().twitch);c.update(video,{...Q.normalize().twitch,enabled:false});const calls=c.adapter.calls;await tick(5000);assert.equal(c.adapter.calls,calls,'Off cancels pending operations');
  c.update(video,Q.normalize().twitch);await tick(500);context.location.pathname='/next';c.update(video,Q.normalize().twitch);assert.equal(c.attempts,0);await tick(500);assert.equal(c.attempts,1);
+ context.document = { documentElement: { getAttribute: k => k === 'data-qg-quality-applied' ? '360p HLS cap applied' : '' } };
+ const k = new context.QuotaGuardQualityCoordinator('kick');
+ k.adapter.fail = true;
+ k.update({isConnected:true,currentSrc:'blob:kick',videoWidth:640,videoHeight:360}, Q.normalize().kick);
+ await tick(500);
+ assert.equal(k.state, 'applied', 'Kick HLS-enforced playback must report applied instead of native menu failure');
  console.log('PASS: Ceiling selection, fps/bitrate ties, source/audio classification, migration precedence, 500/1500/3000 retries, retry/Off/Auto cancellation and channel revisions');
 })().catch(error=>{console.error(error);process.exitCode=1;});

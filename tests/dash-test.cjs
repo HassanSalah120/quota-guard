@@ -161,4 +161,57 @@ assert.equal(res.selected, 240, 'Must accurately report lowest video resolution,
 assert.ok(res.text.includes('id="v240"'), 'Must retain lowest video format');
 assert.ok(!res.text.includes('id="v720"'), 'Must strip higher video formats');
 
+// Regression: Multi-MPD GraphQL response with colliding IDs must scope per <MPD>
+const multiMpdJson = JSON.stringify({
+  items: [
+    { dash_manifest: '<MPD><Period><AdaptationSet contentType="video"><Representation id="1" width="640" height="360" bandwidth="600000"/><Representation id="2" width="1280" height="720" bandwidth="2000000"/></AdaptationSet></Period></MPD>' },
+    { dash_manifest: '<MPD><Period><AdaptationSet contentType="video"><Representation id="1" width="1280" height="720" bandwidth="2000000"/><Representation id="2" width="1920" height="1080" bandwidth="4000000"/></AdaptationSet></Period></MPD>' }
+  ]
+});
+const multiRes = limitDash(multiMpdJson, '360');
+assert.equal(multiRes.changed, true);
+const multiParsed = JSON.parse(multiRes.text);
+assert.ok(multiParsed.items[0].dash_manifest.includes('height="360"'), 'Video 1 keeps 360p');
+assert.ok(!multiParsed.items[0].dash_manifest.includes('height="720"'), 'Video 1 strips 720p');
+assert.ok(multiParsed.items[1].dash_manifest.includes('height="720"'), 'Video 2 keeps 720p lowest fallback despite colliding id="1"');
+assert.ok(!multiParsed.items[1].dash_manifest.includes('height="1080"'), 'Video 2 strips 1080p');
+
+// Regression: "audio" in surrounding JSON caption must not falsely trigger audio-only video stripping
+const audioCaptionVideoOnly = JSON.stringify({
+  caption: 'Great audio quality test without audio track',
+  dash_manifest: '<MPD><Period><AdaptationSet contentType="video"><Representation id="v240" width="320" height="240" bandwidth="200000"/><Representation id="v720" width="1280" height="720" bandwidth="1500000"/></AdaptationSet></Period></MPD>'
+});
+const audioCaptionRes = limitDash(audioCaptionVideoOnly, 'audio');
+assert.equal(audioCaptionRes.audioFallback, true, 'Must detect no real audio track in MPD despite caption text');
+assert.ok(audioCaptionRes.text.includes('v240'), 'Must retain lowest video fallback');
+
+// Regression: Muxed video+audio codecs must still be filtered as video representations
+const muxedMpd = '<MPD><Period><AdaptationSet><Representation id="m360" width="640" height="360" codecs="avc1.4d401e,mp4a.40.2" bandwidth="600000"/><Representation id="m720" width="1280" height="720" codecs="avc1.4d401f,mp4a.40.2" bandwidth="2200000"/></AdaptationSet></Period></MPD>';
+const muxedRes = limitDash(muxedMpd, '360');
+assert.equal(muxedRes.changed, true);
+assert.ok(muxedRes.text.includes('m360') && !muxedRes.text.includes('m720'), 'Muxed 720p must be stripped');
+
+// Regression: mixed-codec DASH prefers H.264 (avc1) over AV1/VP9 under ceiling and strips empty AdaptationSets
+const mixedCodecMpd = `
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011">
+  <Period>
+    <AdaptationSet mimeType="video/mp4" codecs="av01.0.01M.08">
+      <Representation id="av1_256" width="456" height="256" bandwidth="160000"/>
+      <Representation id="av1_720" width="1280" height="720" bandwidth="900000"/>
+    </AdaptationSet>
+    <AdaptationSet mimeType="video/mp4" codecs="avc1.4d401e">
+      <Representation id="h264_360" width="640" height="360" bandwidth="550000"/>
+      <Representation id="h264_720" width="1280" height="720" bandwidth="1800000"/>
+    </AdaptationSet>
+    <AdaptationSet mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a1" bandwidth="64000"/>
+    </AdaptationSet>
+  </Period>
+</MPD>`;
+const mixedDashRes = limitDash(mixedCodecMpd, '360');
+assert.equal(mixedDashRes.changed, true);
+assert.equal(mixedDashRes.selected, 360);
+assert.ok(mixedDashRes.text.includes('id="h264_360"') && !mixedDashRes.text.includes('av1_256'), 'Must prefer H.264 over AV1 256p under 360p ceiling');
+assert.ok(!/codecs="av01[^"]*"[^>]*>\s*<\/AdaptationSet>/i.test(mixedDashRes.text), 'Empty AdaptationSet must be removed');
+
 console.log('PASS: DASH master filtering, portrait/landscape, lowest fallback, Radio Mode, FBQualityLabel, single stream, audio preservation, GraphQL JSON');

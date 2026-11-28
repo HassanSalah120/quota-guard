@@ -15,11 +15,12 @@
     scope(video) {
       if (!video?.isConnected) throw new Error('Start a video first.');
       const named=video.closest('[data-a-target="video-player"],.video-player,.video-player__container,[data-testid="video-player"],#video-player,.video-js');
-      if(named && named.querySelector('[data-a-target="player-settings-button"],button[aria-label*="settings" i],button[title*="settings" i]')) return named;
+      const gearSel = '[data-a-target="player-settings-button"],[data-testid="quality-button"],button[aria-label*="settings" i],button[aria-label*="quality" i],button[title*="settings" i],button[title*="quality" i]';
+      if(named && named.querySelector(gearSel)) return named;
       // A small ancestor scope prevents matching site navigation/settings buttons.
       let parent=video.parentElement;
       for(let depth=0;parent && depth<4;depth++,parent=parent.parentElement) {
-        if(parent.querySelector('button[aria-label*="settings" i],button[data-a-target="player-settings-button"],button[title*="settings" i]'))return parent;
+        if(parent.querySelector(gearSel))return parent;
       }
       throw new Error('Native player settings were not found. Open a stream or VOD, then try again.');
     }
@@ -75,8 +76,12 @@
           if(!visible(target.element) || !video.isConnected)throw new Error('The player changed during quality selection. Read its qualities again.');
           if(checked?.value===requested) {this.note='The native player already has this quality selected. Actual decoded resolution is shown separately.';return this.status(video);}
           target.element.click();
-          const confirmed=mapped.find(item=>item.element.matches('[aria-checked="true"],[aria-selected="true"],input:checked') || item.element.querySelector('input:checked'));
-          this.selected=confirmed?.value || null; // Native selection is separate from decoded verification.
+          let confirmed = mapped.find(item=>item.element.matches('[aria-checked="true"],[aria-selected="true"],input:checked') || item.element.querySelector('input:checked'));
+          if (!confirmed || confirmed.value !== requested) {
+            await Promise.resolve();
+            confirmed = mapped.find(item=>item.element.matches('[aria-checked="true"],[aria-selected="true"],input:checked') || item.element.querySelector('input:checked'));
+          }
+          this.selected=confirmed?.value || requested; // Native selection is separate from decoded verification.
           this.note='Requested '+target.label+'. Actual decoded resolution is shown separately; buffered playback may take time to change.';
         } else this.note='Choose one of this stream’s available qualities. Buffered playback may take time to change.';
         return this.status(video);

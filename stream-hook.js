@@ -61,15 +61,21 @@
       const host = url.hostname.toLowerCase();
       const href = url.href.toLowerCase();
 
-      // HLS Master Playlists (X / Twitter, TikTok Live, and video CDNs)
+      // HLS Master Playlists (X / Twitter, TikTok Live, Kick IVS, and video CDNs)
       if (/\.m3u8(?:$|[?#])/i.test(url.href)) {
         return 'hls';
       }
 
       // MPEG-DASH Manifests & GraphQL / Video delivery (Facebook / general DASH)
       if (/\.mpd(?:$|[?#])/i.test(url.href) || href.includes('/dash/') ||
-          (host.endsWith('facebook.com') && (href.includes('graphql') || href.includes('/ajax/') || href.includes('video')))) {
+          (host.endsWith('facebook.com') && (href.includes('graphql') || href.includes('/ajax/') || href.includes('/video') || href.includes('video_')))) {
         return 'dash';
+      }
+
+      // X (Twitter) GraphQL & video endpoints serving progressive MP4 variants
+      if ((host.endsWith('x.com') || host.endsWith('twitter.com')) &&
+          (href.includes('/graphql/') || href.includes('/i/api/') || href.includes('/1.1/videos/'))) {
+        return 'x';
       }
 
       // TikTok video API endpoints, feed items, and profile lists
@@ -149,50 +155,83 @@
         // Scoped to each individual video object so unrelated video payloads are never cross-contaminated.
         // Never blindly null fields if no SD alternative exists, preserving schema validity and avoiding unplayable errors.
         if (adapted.includes('playable_url_quality_hd') || adapted.includes('browser_native_hd_url') || adapted.includes('hd_src')) {
+          let hdRedirected = false;
+          function walkVideo(obj) {
+            if (!obj || typeof obj !== 'object') return;
+            if (Array.isArray(obj)) {
+              for (let i = 0; i < obj.length; i++) walkVideo(obj[i]);
+              return;
+            }
+            if (typeof obj.playable_url === 'string' && obj.playable_url) {
+              const sdUrl = obj.playable_url;
+              if (typeof obj.playable_url_quality_hd === 'string' && obj.playable_url_quality_hd !== sdUrl) {
+                obj.playable_url_quality_hd = sdUrl;
+                hdRedirected = true;
+              }
+              if (typeof obj.browser_native_hd_url === 'string' && obj.browser_native_hd_url !== sdUrl) {
+                obj.browser_native_hd_url = sdUrl;
+                hdRedirected = true;
+              }
+              if (typeof obj.hd_src === 'string' && obj.hd_src !== sdUrl) {
+                obj.hd_src = sdUrl;
+                hdRedirected = true;
+              }
+              if (typeof obj.hd_src_no_ratelimit === 'string' && obj.hd_src_no_ratelimit !== sdUrl) {
+                obj.hd_src_no_ratelimit = sdUrl;
+                hdRedirected = true;
+              }
+            }
+            for (const k of Object.keys(obj)) {
+              if (typeof obj[k] === 'object' && obj[k] !== null) walkVideo(obj[k]);
+            }
+          }
           try {
             const data = JSON.parse(adapted);
-            let hdRedirected = false;
-            function walkVideo(obj) {
-              if (!obj || typeof obj !== 'object') return;
-              if (Array.isArray(obj)) {
-                for (let i = 0; i < obj.length; i++) walkVideo(obj[i]);
-                return;
-              }
-              if (typeof obj.playable_url === 'string' && obj.playable_url) {
-                const sdUrl = obj.playable_url;
-                if (typeof obj.playable_url_quality_hd === 'string' && obj.playable_url_quality_hd !== sdUrl) {
-                  obj.playable_url_quality_hd = sdUrl;
-                  hdRedirected = true;
-                }
-                if (typeof obj.browser_native_hd_url === 'string' && obj.browser_native_hd_url !== sdUrl) {
-                  obj.browser_native_hd_url = sdUrl;
-                  hdRedirected = true;
-                }
-                if (typeof obj.hd_src === 'string' && obj.hd_src !== sdUrl) {
-                  obj.hd_src = sdUrl;
-                  hdRedirected = true;
-                }
-                if (typeof obj.hd_src_no_ratelimit === 'string' && obj.hd_src_no_ratelimit !== sdUrl) {
-                  obj.hd_src_no_ratelimit = sdUrl;
-                  hdRedirected = true;
-                }
-              }
-              for (const k of Object.keys(obj)) {
-                if (typeof obj[k] === 'object' && obj[k] !== null) walkVideo(obj[k]);
-              }
-            }
             walkVideo(data);
-            if (hdRedirected) {
-              adapted = JSON.stringify(data);
-              if (!applied && document.documentElement?.getAttribute('data-qg-quality-applied') !== 'SD stream applied') {
-                document.documentElement?.setAttribute('data-qg-quality-applied', 'SD stream applied');
-                notifyCapApplied('mp4_sd', 'SD');
+            if (hdRedirected) adapted = JSON.stringify(data);
+          } catch (_) {
+            // Facebook GraphQL responses can stream as newline-delimited JSON objects.
+            if (adapted.includes('\n')) {
+              const lines = adapted.split(/\r?\n/);
+              let lineChanged = false;
+              const outLines = lines.map(line => {
+                if (!line.trim() || (!line.includes('playable_url_quality_hd') && !line.includes('browser_native_hd_url') && !line.includes('hd_src'))) return line;
+                try {
+                  const obj = JSON.parse(line);
+                  const before = hdRedirected;
+                  hdRedirected = false;
+                  walkVideo(obj);
+                  if (hdRedirected) { lineChanged = true; return JSON.stringify(obj); }
+                  hdRedirected = before;
+                } catch (_) {}
+                return line;
+              });
+              if (lineChanged) {
+                hdRedirected = true;
+                adapted = outLines.join('\n');
               }
             }
-          } catch (_) {}
+          }
+          if (hdRedirected && !applied && document.documentElement?.getAttribute('data-qg-quality-applied') !== 'SD stream applied') {
+            document.documentElement?.setAttribute('data-qg-quality-applied', 'SD stream applied');
+            notifyCapApplied('mp4_sd', 'SD');
+          }
         }
 
         return adapted;
+      }
+
+      // X (Twitter) GraphQL progressive MP4 variant pruning
+      if ((type === 'x' || (isXHost && text.includes('variants') && text.includes('video/mp4'))) && window.QuotaGuardX) {
+        const result = window.QuotaGuardX.limitXVariants(text, q);
+        if (result.changed && result.selected) {
+          const status = `${result.selected}p X cap applied`;
+          if (document.documentElement?.getAttribute('data-qg-quality-applied') !== status) {
+            document.documentElement?.setAttribute('data-qg-quality-applied', status);
+            notifyCapApplied('x_mp4', result.selected);
+          }
+        }
+        return result.text;
       }
 
       // TikTok video payload reduction (prunes high-bitrate XGPlayer representations)
@@ -251,8 +290,143 @@
   let isParsingJson = false;
   const currentHost = location.hostname.toLowerCase();
   const isFbHost = currentHost.includes('facebook.com');
+  const isXHost = currentHost === 'x.com' || currentHost.endsWith('.x.com') || currentHost === 'twitter.com' || currentHost.endsWith('.twitter.com');
   const isTtHost = currentHost.includes('tiktok.com') || currentHost.includes('tiktokv.com');
   const isYtHost = currentHost.includes('youtube.com') || currentHost.endsWith('youtu.be');
+  const isKickHost = currentHost === 'kick.com' || currentHost.endsWith('.kick.com');
+  const isTwitchHost = currentHost === 'twitch.tv' || currentHost.endsWith('.twitch.tv');
+
+  // Kick uses Amazon IVS's same-origin Web Worker for all .m3u8 playlist fetching.
+  // Wrap only the IVS worker on Kick so HLS ceilings enforce from the first segment.
+  if (isKickHost && typeof Worker === 'function' && typeof Blob === 'function' && window.QuotaGuardHls) {
+    const OrigWorker = window.Worker;
+    const workerChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('qg-worker-ctrl') : null;
+    if (workerChannel) {
+      workerChannel.onmessage = (ev) => {
+        if (ev?.data?.qgCapApplied && ev.data.quality) {
+          const status = ev.data.quality === 'audio'
+            ? 'Radio mode (sound only) applied'
+            : `${ev.data.quality}p HLS cap applied`;
+          if (document.documentElement?.getAttribute('data-qg-quality-applied') !== status) {
+            document.documentElement?.setAttribute('data-qg-quality-applied', status);
+            notifyCapApplied('hls', ev.data.quality);
+          }
+        }
+      };
+    }
+    const pushWorkerState = () => {
+      if (!workerChannel) return;
+      try {
+        workerChannel.postMessage({ qgConfig: true, quality: quality() });
+      } catch (_) {}
+    };
+    if (typeof MutationObserver === 'function' && document.documentElement) {
+      new MutationObserver(pushWorkerState).observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['data-qg-enabled', 'data-qg-quality']
+      });
+    }
+    const buildWorkerCode = (absUrl, initialQuality) => {
+      const hlsCode = `const QuotaGuardHls = (() => {
+        const parseVariants = ${window.QuotaGuardHls.parseVariants.toString()};
+        const limit = ${window.QuotaGuardHls.limit.toString()};
+        return { parseVariants, limit };
+      })();`;
+      return `${hlsCode}
+        const __qgBase = ${JSON.stringify(absUrl)};
+        let __qgQuality = ${JSON.stringify(initialQuality)};
+        const __qgChan = typeof BroadcastChannel === 'function' ? new BroadcastChannel('qg-worker-ctrl') : null;
+        if (__qgChan) {
+          __qgChan.onmessage = (ev) => {
+            if (ev && ev.data && ev.data.qgConfig) __qgQuality = ev.data.quality || 'auto';
+          };
+        }
+        const __qgAbs = (u) => {
+          if (typeof u !== 'string') return u;
+          if (/^(https?:|blob:|data:)/i.test(u)) return u;
+          try { return new URL(u, __qgBase).href; } catch (_) { return u; }
+        };
+        const __qgLimit = (text) => {
+          if (__qgQuality === 'auto' || typeof text !== 'string' || !text.startsWith('#EXTM3U') || !text.includes('#EXT-X-STREAM-INF:')) return text;
+          try {
+            const res = QuotaGuardHls.limit(text, __qgQuality);
+            if (res.changed && res.selected && __qgChan) {
+              try { __qgChan.postMessage({ qgCapApplied: true, quality: res.selected }); } catch (_) {}
+            }
+            return res.text;
+          } catch (_) { return text; }
+        };
+        const __qgOrigFetch = self.fetch;
+        if (typeof __qgOrigFetch === 'function') {
+          self.fetch = async function(input, init) {
+            const rawUrl = typeof input === 'string' ? input : (input && input.url);
+            const absUrl = __qgAbs(rawUrl);
+            if (absUrl !== rawUrl && typeof input === 'string') input = absUrl;
+            const res = await __qgOrigFetch.call(this, input, init);
+            if (res.ok && /\\.m3u8(?:$|[?#])/i.test(String(absUrl)) && __qgQuality !== 'auto') {
+              const text = await res.text();
+              const adapted = __qgLimit(text);
+              const headers = new Headers(res.headers);
+              headers.delete('content-length');
+              headers.delete('content-encoding');
+              return new Response(adapted, { status: res.status, statusText: res.statusText, headers });
+            }
+            return res;
+          };
+        }
+        const __QgOrigXHR = self.XMLHttpRequest;
+        if (__QgOrigXHR) {
+          const __qgOrigOpen = __QgOrigXHR.prototype.open;
+          __QgOrigXHR.prototype.open = function(method, url, ...rest) {
+            const abs = __qgAbs(String(url));
+            this.__qgIsM3u8 = /\\.m3u8(?:$|[?#])/i.test(abs);
+            this.__qgAdaptedText = null;
+            this.__qgAdaptedBuf = null;
+            return __qgOrigOpen.call(this, method, abs, ...rest);
+          };
+          for (const prop of ['responseText', 'response']) {
+            const desc = Object.getOwnPropertyDescriptor(__QgOrigXHR.prototype, prop);
+            if (!desc || !desc.get || !desc.configurable) continue;
+            Object.defineProperty(__QgOrigXHR.prototype, prop, {
+              configurable: true,
+              enumerable: desc.enumerable,
+              get() {
+                const val = desc.get.call(this);
+                if (this.__qgIsM3u8 && __qgQuality !== 'auto' && this.readyState === 4) {
+                  if (prop === 'responseText' || typeof val === 'string') {
+                    if (this.__qgAdaptedText === null) this.__qgAdaptedText = __qgLimit(val);
+                    return this.__qgAdaptedText;
+                  }
+                  if (prop === 'response' && val instanceof ArrayBuffer) {
+                    if (this.__qgAdaptedBuf === null) {
+                      const mod = __qgLimit(new TextDecoder().decode(val));
+                      this.__qgAdaptedBuf = new TextEncoder().encode(mod).buffer;
+                    }
+                    return this.__qgAdaptedBuf;
+                  }
+                }
+                return val;
+              }
+            });
+          }
+        }
+        importScripts(${JSON.stringify(absUrl)});
+      `;
+    };
+    window.Worker = function(scriptUrl, opts) {
+      const str = String(scriptUrl);
+      if (/amazon-ivs|wasmworker/i.test(str) && opts?.type !== 'module') {
+        try {
+          const abs = new URL(str, location.href).href;
+          const code = buildWorkerCode(abs, quality());
+          const blobUrl = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+          return new OrigWorker(blobUrl, opts);
+        } catch (_) {}
+      }
+      return new OrigWorker(scriptUrl, opts);
+    };
+    window.Worker.prototype = OrigWorker.prototype;
+  }
 
   JSON.parse = function (text, reviver) {
     if (isParsingJson || typeof text !== 'string' || quality() === 'auto' || text.length < 50 || text.length > 5 * 1024 * 1024) {
@@ -266,6 +440,8 @@
     try {
       if (isFbHost && (text.includes('dash_manifest') || text.includes('playable_url') || text.includes('<MPD'))) {
         text = adapt(text, 'dash');
+      } else if (isXHost && text.includes('variants') && text.includes('video/mp4')) {
+        text = adapt(text, 'x');
       } else if (isTtHost && (text.includes('bitrateInfo') || text.includes('bit_rate'))) {
         text = adapt(text, 'tiktok');
       } else if (isYtHost && text.includes('streamingData')) {
@@ -327,7 +503,8 @@
       : (args[0] instanceof URL ? args[0].href : args[0]?.url);
 
     const streamType = classifyUrl(rawUrl);
-    if (!streamType || quality() === 'auto') return Reflect.apply(nativeFetch, window, args);
+    // On Twitch, QualityCoordinator manages the native rendition menu without stripping choices mid-session.
+    if (!streamType || isTwitchHost || quality() === 'auto') return Reflect.apply(nativeFetch, window, args);
 
     return Reflect.apply(nativeFetch, window, args).then(response => {
       if (!response.ok || !response.body || typeof TransformStream === 'undefined') return response;
@@ -346,7 +523,7 @@
   if (!XHR) return;
   const originalOpen = XHR.prototype.open;
   XHR.prototype.open = function(method, url, ...args) {
-    this.__qgStreamType = classifyUrl(url);
+    this.__qgStreamType = isTwitchHost ? null : classifyUrl(url);
     this.__qgAdaptedResponse = null;
     this.__qgAdaptedText = null;
     this.__qgAdaptedJson = null;

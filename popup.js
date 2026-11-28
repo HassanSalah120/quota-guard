@@ -10,7 +10,7 @@
   const sites = Object.keys(QuotaGuard.MEDIA_SITE_NAMES);
   const tabs = sites.map(site => $('tab-' + site));
   const qualityLabels = {
-    160:'160p · Lowest video', 1080:'1080p · Full HD', 1440:'1440p · High quality',
+    160: '160p · Lowest video', 1080: '1080p · Full HD', 1440: '1440p · High quality',
     240: '240p · Maximum saving', 360: '360p · Recommended', 480: '480p · Balanced',
     540: '540p · Lower quality', 720: '720p · Balanced',
     audio: 'Audio only · Radio mode', auto: 'Site default · No cap'
@@ -19,14 +19,53 @@
     facebook: 'For Reels, the site’s SD preference can help. Available streams vary by video.',
     x: 'The cap filters stream choices. Some videos offer only one quality.',
     tiktok: 'Available qualities vary by video. When none meets your target, the lowest offered stream is kept.',
-    twitch:'Native qualities are selected automatically. Preload is a request; worker buffering may continue. Background listening stays on by default.',
-    kick:'Available qualities depend on the broadcast. Preload is a request; worker buffering may continue. Background listening stays on by default.',
+    twitch: 'Native qualities are selected automatically. Preload is a request; worker buffering may continue. Background listening stays on by default.',
+    kick: 'Available qualities depend on the broadcast. Preload is a request; worker buffering may continue. Background listening stays on by default.',
     youtube: 'Audio only applies to intercepted player responses. Reload the video after changing this mode.'
   };
+
   function text(id, value) { const el = $(id); if (el && el.textContent !== String(value)) el.textContent = value; }
+
+  // Top-level mode switching (Saver <-> Media Tools inside the popup; never opens a browser sidebar)
+  const modeButtons = [$('mode-saver'), $('mode-tools')];
+  const modePanels = [$('view-saver'), $('view-tools')];
+  let toolsController = null;
+  function setMode(target) {
+    const isTools = target === 'tools';
+    modeButtons[0].setAttribute('aria-selected', String(!isTools));
+    modeButtons[1].setAttribute('aria-selected', String(isTools));
+    modePanels[0].hidden = isTools;
+    modePanels[1].hidden = !isTools;
+    if (isTools && toolsController) toolsController.refresh();
+  }
+  $('mode-saver').addEventListener('click', () => setMode('saver'));
+  $('mode-tools').addEventListener('click', () => setMode('tools'));
+  $('media-tools').addEventListener('click', () => setMode('tools'));
+
+  // Sub-tab switching inside Media Tools
+  const subtabs = ['audio', 'playback', 'stream'];
+  function setSubtab(name) {
+    for (const id of subtabs) {
+      const selected = id === name;
+      $('subtab-' + id).setAttribute('aria-selected', String(selected));
+      $('subpanel-' + id).hidden = !selected;
+    }
+  }
+  for (const id of subtabs) {
+    $('subtab-' + id)?.addEventListener('click', () => setSubtab(id));
+  }
+
+  toolsController = globalThis.QuotaGuardMediaToolsUI?.({
+    onAudioState(isAudioActive) {
+      if ($('audio-dot')) $('audio-dot').hidden = !isAudioActive;
+    }
+  });
+
   function setStatus(state, title, detail, reading = {}) {
-    const audioOption=$('quality').querySelector('option[value="audio"]');
-    if(audioOption && QuotaGuard.CAPABILITIES[active].qualityAdapter==='native')audioOption.disabled=!reading.availableQualities?.some(option=>option.value==='audio');
+    const audioOption = $('quality').querySelector('option[value="audio"]');
+    if (audioOption && QuotaGuard.CAPABILITIES[active].qualityAdapter === 'native') {
+      audioOption.disabled = !reading.availableQualities?.some(option => option.value === 'audio');
+    }
     $('site-status').dataset.state = state;
     text('site-status', ({off: 'Off', blocked: 'Blocked', verified: 'Verified', above: 'Above cap', requested: 'Requested', default: 'Site default', reload: 'Reconnect'})[state] || 'Ready');
     $('stream-state').dataset.state = state;
@@ -38,20 +77,19 @@
     text('actual-quality', reading.actualResolution ? reading.actualResolution + 'p' : '—');
     const target = config[active].quality;
     text('target-quality', target === 'audio' ? 'Audio' : target === 'auto' ? 'Auto' : target + 'p');
-    $('quality-retry').hidden=!(reading.enforcement?.canRetry || reading.enforcement?.state==='failed');
-    if(reading.enforcement) {
-      const enforcement=reading.enforcement;
-      if(enforcement.state==='failed')text('stream-detail',enforcement.note);
-      else if(enforcement.state==='pending')text('stream-detail','Checking available native qualities…');
-      else if(enforcement.state==='applied' && state==='above')text('stream-detail','Native quality requested. Buffered playback may take time to change.');
-      text('stream-explanation',detail+' Native rendition: '+(enforcement.selected||'Not reported')+'. Available: '+(enforcement.available?.map(option=>option.label).join(', ')||'Not reported')+'. '+(enforcement.note||''));
+    $('quality-retry').hidden = !(reading.enforcement?.canRetry || reading.enforcement?.state === 'failed');
+    if (reading.enforcement) {
+      const enforcement = reading.enforcement;
+      if (enforcement.state === 'failed') text('stream-detail', enforcement.note);
+      else if (enforcement.state === 'pending') text('stream-detail', 'Checking available native qualities…');
+      else if (enforcement.state === 'applied' && state === 'above') text('stream-detail', 'Native quality requested. Buffered playback may take time to change.');
+      text('stream-explanation', detail + ' Native rendition: ' + (enforcement.selected || 'Not reported') + '. Available: ' + (enforcement.available?.map(option => option.label).join(', ') || 'Not reported') + '. ' + (enforcement.note || ''));
     }
     const media = reading.mediaSize;
-    text('media-label', media?.kind === 'buffered' || QuotaGuard.CAPABILITIES[active].qualityAdapter==='native' ? 'Buffered media' : 'Video size');
+    text('media-label', media?.kind === 'buffered' || QuotaGuard.CAPABILITIES[active].qualityAdapter === 'native' ? 'Buffered media' : 'Video size');
     text('media-value', media ? QuotaGuardQuality.formatMediaBytes(media.bytes) : 'Not reported');
     $('media-value').title = detail;
 
-    // Update playback diagnostics section
     const surfaceName = reading.surface || (globalThis.QuotaGuardCapabilities ? QuotaGuardCapabilities.detectSurface(active, '') : 'Default');
     text('diag-surface', surfaceName.charAt(0).toUpperCase() + surfaceName.slice(1).replace(/_/g, ' '));
     text('diag-intervention', ({
@@ -61,6 +99,7 @@
     text('diag-compliance', state === 'verified' || state === 'default' || state === 'off' ? 'Compliant' : (state === 'above' ? 'Non-compliant' : 'Pending'));
     text('diag-message', reading.detail || detail || 'No active playback issues observed.');
   }
+
   function saveStatus(message, error = false) {
     text('saved', message);
     $('saved').dataset.error = String(error);
@@ -69,13 +108,14 @@
     text('stat-videos', stats[active].videosCapped);
     text('stat-autoplays', stats[active].autoplaysBlocked);
   }
+
   async function verify() {
     const request = ++verificationRequest;
     const site = active;
     const setting = {...config[site]};
     if (!loaded) return;
     if (!setting.enabled) { setStatus('off', 'Data saving is off', 'This site uses its own playback settings.'); return; }
-    if (setting.strictBlock) { setStatus('blocked', 'All video requests blocked', 'Turn off “Block all video” to watch again.'); return; }
+    if (setting.strictBlock) { setStatus('blocked', 'All video requests blocked', 'Turn off “Block all media” to watch again.'); return; }
     try {
       const [tab] = await chrome.tabs.query({active: true, currentWindow: true});
       if (request !== verificationRequest) return;
@@ -102,6 +142,7 @@
       if (request === verificationRequest) setStatus('reload', 'Reload this tab to connect', 'Settings are saved. Refresh the website to activate this extension.');
     }
   }
+
   function render() {
     const setting = config[active];
     const capability = QuotaGuard.CAPABILITIES[active];
@@ -113,12 +154,12 @@
     $('site-panel').setAttribute('aria-labelledby', 'tab-' + active);
     text('site-title', QuotaGuard.SITE_NAMES[active]);
     text('site-description', setting.enabled ? 'Data saving enabled' : 'Data saving paused');
-    const qualityOptions=[...QuotaGuard.QUALITY_OPTIONS[active]];
-    if(!qualityOptions.includes(setting.quality))qualityOptions.unshift(setting.quality);
+    const qualityOptions = [...QuotaGuard.QUALITY_OPTIONS[active]];
+    if (!qualityOptions.includes(setting.quality)) qualityOptions.unshift(setting.quality);
     $('quality').replaceChildren(...qualityOptions.map(value => {
       const option = document.createElement('option');
       option.value = value;
-      option.textContent = qualityLabels[value] || value+'p · Saved ceiling';
+      option.textContent = qualityLabels[value] || value + 'p · Saved ceiling';
       return option;
     }));
     for (const input of controls) {
@@ -137,9 +178,11 @@
     renderStats();
     verify();
   }
+
   function selectSite(index, focus = false) {
-    active=sites[index]; render();
-    if(focus) tabs[index].focus();
+    active = sites[index];
+    render();
+    if (focus) tabs[index].focus();
   }
   tabs.forEach((tab, index) => {
     tab.addEventListener('click', () => selectSite(index));
@@ -154,6 +197,7 @@
       selectSite(next, true);
     });
   });
+
   for (const input of controls) {
     input.addEventListener('change', async () => {
       const site = active;
@@ -169,18 +213,29 @@
         verify();
       } catch (_) {
         const stored = await chrome.storage.local.get('settings').catch(() => ({}));
-        config = QuotaGuard.normalize(stored.settings,stored.mediaTools);
+        config = QuotaGuard.normalize(stored.settings, stored.mediaTools);
         render();
         saveStatus('Could not save. Try again.', true);
       }
     });
   }
-  $('quality-retry').addEventListener('click',async()=>{try{const [tab]=await chrome.tabs.query({active:true,currentWindow:true});await chrome.tabs.sendMessage(tab.id,{type:'qg-quality-retry'});await verify();}catch(error){saveStatus(error.message,true);}});
+
+  $('quality-retry').addEventListener('click', async () => {
+    try {
+      const [tab] = await chrome.tabs.query({active: true, currentWindow: true});
+      if (!tab?.id) return;
+      await chrome.tabs.sendMessage(tab.id, {type: 'qg-quality-retry'});
+      await verify();
+    } catch (error) {
+      saveStatus(error.message, true);
+    }
+  });
+
   $('copy-diagnostics')?.addEventListener('click', async () => {
     try {
       const json = globalThis.QuotaGuardDiagnostics
         ? await QuotaGuardDiagnostics.exportRedactedJSON()
-        : JSON.stringify({ generator: 'QuotaGuard', version: '1.5.0', events: [] }, null, 2);
+        : JSON.stringify({ generator: 'QuotaGuard', version: chrome.runtime?.getManifest?.()?.version || '1.4.0', events: [] }, null, 2);
       await navigator.clipboard.writeText(json);
       text('copy-diagnostics', 'Copied to clipboard!');
       setTimeout(() => text('copy-diagnostics', 'Copy redacted diagnostics'), 2500);
@@ -188,7 +243,7 @@
       text('copy-diagnostics', 'Copy failed');
     }
   });
-  $('media-tools').addEventListener('click', () => { chrome.windows.getCurrent().then(window => chrome.sidePanel.open({windowId: window.id})).catch(error => saveStatus(error.message, true)); });
+
   $('native-settings').addEventListener('click', () => {
     const urls = {
       facebook: 'https://www.facebook.com/settings/?tab=videos',
@@ -197,25 +252,27 @@
     };
     chrome.tabs.create({url: urls[active]});
   });
+
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
     if (changes.settings) { config = QuotaGuard.normalize(changes.settings.newValue); render(); }
     if (changes.activity) { stats = QuotaGuard.normalizeStats(changes.activity.newValue); renderStats(); }
   });
+
   render();
-  chrome.storage.local.get(['settings', 'activity','mediaTools']).then(async stored => {
-    config = QuotaGuard.normalize(stored.settings,stored.mediaTools);
+  chrome.storage.local.get(['settings', 'activity', 'mediaTools']).then(async stored => {
+    config = QuotaGuard.normalize(stored.settings, stored.mediaTools);
     stats = QuotaGuard.normalizeStats(stored.activity);
     try {
       const [tab] = await chrome.tabs.query({active: true, currentWindow: true});
       const detected = tab?.url && QuotaGuard.siteForHost(new URL(tab.url).hostname);
       if (detected && sites.includes(detected)) active = detected;
-
     } catch (_) {}
     loaded = true;
     render();
     verify();
   }).catch(() => saveStatus('Could not load settings. Reopen this popup.', true));
+
   const timer = setInterval(verify, 2000);
-  window.addEventListener('pagehide', () => {clearInterval(timer);}, {once: true});
+  window.addEventListener('pagehide', () => { clearInterval(timer); }, {once: true});
 })();

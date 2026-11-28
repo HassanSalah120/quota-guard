@@ -2,13 +2,14 @@
 (() => {
   'use strict';
   const clamp = (value, low, high, fallback) => Number.isFinite(Number(value)) ? Math.min(high, Math.max(low, Number(value))) : fallback;
-  const defaults = {volume: 100, eq: [0, 0, 0, 0, 0], compressor: false, bypass: false};
+  const defaults = {volume: 100, eq: [0, 0, 0, 0, 0], compressor: false, bypass: false, autoSync: false};
   function normalize(raw = {}) {
     return {
       volume: clamp(raw.volume ?? 100, 0, 200, 100),
       eq: defaults.eq.map((_, index) => clamp(raw.eq?.[index] ?? 0, -12, 12, 0)),
       compressor: raw.compressor === true,
-      bypass: raw.bypass === true
+      bypass: raw.bypass === true,
+      autoSync: raw.autoSync === true
     };
   }
   function audioPreset(name) {

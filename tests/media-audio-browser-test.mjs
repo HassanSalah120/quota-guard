@@ -70,13 +70,15 @@ try {
       if(message.type==='qg-tools-command'){
         fixtureCommands.push(message);if(message.action==='speed')fixture.playback.rate=message.value;
         if(message.action==='mute')fixture.playback.muted=!fixture.playback.muted;
-        if(message.action==='catch-up'){fixture.playback.catchingUp=!fixture.playback.catchingUp;fixture.playback.rate=fixture.playback.catchingUp?1.1:1;}
+        if(message.action==='catch-up'){fixture.playback.catchingUp=!fixture.playback.catchingUp;fixture.playback.autoSyncActive=false;fixture.playback.catchUpRate=1.1;fixture.playback.rate=fixture.playback.catchingUp?1.1:1;}
+        if(message.action==='sync-live'){fixture.playback.catchingUp=!fixture.playback.catchingUp;fixture.playback.autoSyncActive=false;fixture.playback.catchUpRate=3;fixture.playback.rate=fixture.playback.catchingUp?3:1;}
+        if(message.action==='configure'){const auto=!!message.preferences?.autoSync;fixture.playback.autoSyncActive=auto;fixture.playback.catchingUp=auto;fixture.playback.catchUpRate=auto?3:null;fixture.playback.rate=auto?3:1;}
       }return fixture;
     };
     chrome.runtime.sendMessage=async message=>{
       if(message.type==='qg-tools-connect'){window.connectionRecovered=true;return {ok:true};}
       if(message.type==='qg-audio'&&message.action==='configure')window.audioConfigs.push(message.preferences);
-      if(message.type==='qg-tools-save'){await chrome.storage.local.set({mediaTools:{facebook:message.preferences}});return {ok:true};}
+      if(message.type==='qg-tools-save'){const cur=(await chrome.storage.local.get('mediaTools')).mediaTools||{};await chrome.storage.local.set({mediaTools:{...cur,[fixture.site]:message.preferences}});return {ok:true};}
       if(message.action==='start')fixtureAudio=true;if(message.action==='stop')fixtureAudio=false;
       return {ok:true,active:fixtureAudio};
     };
@@ -119,9 +121,18 @@ try {
     fixture.site='kick';fixture.playback.live=true;fixture.playback.liveEdge=140;fixture.playback.time=110;
     fixture.playback.diagnostics={width:1280,height:720,nativeVolume:0,bufferAhead:6,behindEdge:30,seekWindow:40,droppedFrames:3,totalFrames:100};
   })()`);
-  await waitFor(()=>page.eval("document.getElementById('catch-up').hidden===false"),'live toolbox visible');
+  await waitFor(()=>page.eval("document.getElementById('catch-up').hidden===false && document.getElementById('sync-live').hidden===false && document.getElementById('auto-sync-wrap').hidden===false"),'live toolbox visible');
   assert.ok((await page.eval("document.getElementById('source-audio').textContent")).includes('0%'));
   assert.ok((await page.eval("document.getElementById('live-position').textContent")).includes('30.0s'));
+  await page.eval("(()=>{const el=document.getElementById('auto-sync');el.checked=true;el.dispatchEvent(new Event('change'));})()");
+  await waitFor(()=>page.eval("document.getElementById('live-position').textContent.includes('Smart sync 3×')"),'smart auto-sync active status');
+  assert.equal(await page.eval("(async()=>(await chrome.storage.local.get('mediaTools')).mediaTools.kick?.autoSync)()"), true);
+  await page.eval("(()=>{const el=document.getElementById('auto-sync');el.checked=false;el.dispatchEvent(new Event('change'));})()");
+  await waitFor(()=>page.eval("!document.getElementById('live-position').textContent.includes('Smart sync')"),'smart auto-sync disabled');
+  await page.eval("document.getElementById('sync-live').click()");
+  await waitFor(()=>page.eval("document.getElementById('sync-live').textContent==='Stop 3× sync'"),'fast sync button state');
+  await page.eval("document.getElementById('sync-live').click()");
+  await waitFor(()=>page.eval("document.getElementById('sync-live').textContent==='Fix delay · 3×'"),'fast sync stop state');
   await page.eval("document.getElementById('catch-up').click()");
   await waitFor(()=>page.eval("document.getElementById('catch-up').textContent==='Stop catch-up'"),'catch-up button state');
   await page.eval("document.getElementById('diagnostics').parentElement.open=true");

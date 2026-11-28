@@ -32,8 +32,11 @@
   function parseQualityLabel(label, height, qualityName) {
     if (typeof height === 'number' && height > 0) return height;
     if (typeof label === 'string') {
-      const m = label.match(/(\d+)p?/i);
+      const m = label.match(/\b(\d{3,4})p/i);
       if (m) return parseInt(m[1], 10);
+      if (/\b8k(?:\d{2,3})?\b/i.test(label)) return 4320;
+      if (/\b4k(?:\d{2,3})?\b/i.test(label)) return 2160;
+      if (/\b2k(?:\d{2,3})?\b/i.test(label)) return 1440;
     }
     if (typeof qualityName === 'string' && QUALITY_MAP[qualityName]) {
       return QUALITY_MAP[qualityName];
@@ -132,7 +135,8 @@
           audioStreams.push(fmt);
         } else {
           const res = parseQualityLabel(fmt.qualityLabel, fmt.height, fmt.quality);
-          videoStreams.push({ fmt, res: res || 9999 });
+          const rank = /\bavc1\b/i.test(mime) ? 0 : (/\bvp0?9\b/i.test(mime) ? 2 : (/\b(?:av01|hev1|hvc1)\b/i.test(mime) ? 3 : 1));
+          videoStreams.push({ fmt, res: res || 9999, codecRank: rank });
         }
       }
 
@@ -148,27 +152,30 @@
         audioFallback = true;
         fallbackLowest = true;
         if (videoStreams.length > 0) {
-          videoStreams.sort((a, b) => a.res - b.res);
+          videoStreams.sort((a, b) => a.res - b.res || a.codecRank - b.codecRank);
           streaming.adaptiveFormats = [videoStreams[0].fmt];
           selectedRes = videoStreams[0].res;
           changed = true;
         }
       } else if (videoStreams.length > 0) {
-        // Filter video streams <= maxResolution
+        // Filter video streams <= maxResolution, preferring H.264/VP9 over AV1 at low ceilings
         let allowedVideos = videoStreams.filter(v => v.res <= maxResolution);
 
         if (allowedVideos.length === 0) {
-          // If all streams are above target, keep the lowest available
-          videoStreams.sort((a, b) => a.res - b.res);
+          // If all streams are above target, keep the lowest-res safest-codec stream
+          videoStreams.sort((a, b) => a.res - b.res || a.codecRank - b.codecRank);
           allowedVideos = [videoStreams[0]];
           selectedRes = videoStreams[0].res;
           fallbackLowest = true;
           changed = true;
         } else {
+          if (allowedVideos.some(v => v.codecRank <= 2) && allowedVideos.some(v => v.codecRank >= 3)) {
+            allowedVideos = allowedVideos.filter(v => v.codecRank <= 2);
+          }
           if (allowedVideos.length < videoStreams.length) {
             changed = true;
           }
-          allowedVideos.sort((a, b) => b.res - a.res);
+          allowedVideos.sort((a, b) => b.res - a.res || a.codecRank - b.codecRank);
           selectedRes = allowedVideos[0].res;
         }
 
@@ -211,12 +218,23 @@
           })).sort((a, b) => a.res - b.res);
 
           streaming.formats = [sorted[0].fmt];
-          if (!selectedRes) selectedRes = sorted[0].res;
-          fallbackLowest = true;
+          if (!selectedRes) {
+            selectedRes = sorted[0].res;
+            fallbackLowest = true;
+          }
           changed = true;
-        } else if (allowedProg.length < origCount) {
-          streaming.formats = allowedProg;
-          changed = true;
+        } else {
+          if (!selectedRes) {
+            const progRes = allowedProg
+              .map(fmt => parseQualityLabel(fmt.qualityLabel, fmt.height, fmt.quality))
+              .filter(Boolean)
+              .sort((a, b) => b - a);
+            if (progRes.length > 0) selectedRes = progRes[0];
+          }
+          if (allowedProg.length < origCount) {
+            streaming.formats = allowedProg;
+            changed = true;
+          }
         }
       }
     }

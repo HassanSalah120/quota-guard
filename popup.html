@@ -10,78 +10,249 @@
   <script src="core/playback-state.js" defer></script>
   <script src="runtime/diagnostic-manager.js" defer></script>
   <script src="quality.js" defer></script>
+  <script src="media-settings.js" defer></script>
+  <script src="core-quality-ui.js" defer></script>
+  <script src="media-tools-ui.js" defer></script>
   <script src="popup.js" defer></script>
 </head>
 <body>
   <header class="app-header">
-    <div class="brand"><img src="icons/icon32.png" width="24" height="24" alt=""><span class="brand-title">QuotaGuard</span></div>
-    <span id="site-status" class="status-pill">Checking</span>
-  </header>
-  <main>
-    <nav class="site-tabs" role="tablist" aria-label="Website settings">
-      <button id="tab-facebook" role="tab" type="button" aria-controls="site-panel" aria-selected="true" tabindex="0">Facebook</button>
-      <button id="tab-x" role="tab" type="button" aria-controls="site-panel" aria-selected="false" tabindex="-1">X</button>
-      <button id="tab-tiktok" role="tab" type="button" aria-controls="site-panel" aria-selected="false" tabindex="-1">TikTok</button>
-      <button id="tab-youtube" role="tab" type="button" aria-controls="site-panel" aria-selected="false" tabindex="-1">YouTube</button>
-      <button id="tab-twitch" role="tab" type="button" aria-controls="site-panel" aria-selected="false" tabindex="-1">Twitch</button>
-      <button id="tab-kick" role="tab" type="button" aria-controls="site-panel" aria-selected="false" tabindex="-1">Kick</button>
+    <div class="brand">
+      <img src="icons/icon32.png" width="22" height="22" alt="">
+      <span class="brand-title">QuotaGuard</span>
+      <span id="site-status" class="status-pill">Checking</span>
+    </div>
+    <nav class="mode-switch" role="tablist" aria-label="Extension view">
+      <button id="mode-saver" role="tab" type="button" aria-selected="true" aria-controls="view-saver">Saver</button>
+      <button id="mode-tools" role="tab" type="button" aria-selected="false" aria-controls="view-tools">Media<span id="audio-dot" class="audio-dot" hidden aria-hidden="true"></span></button>
     </nav>
-    <section id="site-panel" role="tabpanel" aria-labelledby="tab-facebook" tabindex="0">
-      <div class="site-heading">
-        <div><h1 id="site-title">Facebook</h1><p id="site-description" class="sr-only">Data saving enabled</p></div>
-        <label class="toggle enable-toggle"><input type="checkbox" data-setting="enabled" aria-label="Enable data saving"><span class="switch-ui" aria-hidden="true"></span></label>
-      </div>
-      <section class="stream-state" id="stream-state" data-state="ready" aria-label="Current playback">
-        <div class="quality-readout">
-          <div><span class="readout-label">Playing</span><strong id="actual-quality">—</strong></div>
-          <svg class="quality-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg>
-          <div><span class="readout-label">Your limit</span><strong id="target-quality">360p</strong></div>
+  </header>
+
+  <main>
+    <section id="view-saver" role="tabpanel" aria-labelledby="mode-saver">
+      <nav class="site-tabs" role="tablist" aria-label="Website settings">
+        <button id="tab-facebook" role="tab" type="button" aria-controls="site-panel" aria-selected="true" tabindex="0">Facebook</button>
+        <button id="tab-x" role="tab" type="button" aria-controls="site-panel" aria-selected="false" tabindex="-1">X</button>
+        <button id="tab-tiktok" role="tab" type="button" aria-controls="site-panel" aria-selected="false" tabindex="-1">TikTok</button>
+        <button id="tab-youtube" role="tab" type="button" aria-controls="site-panel" aria-selected="false" tabindex="-1">YouTube</button>
+        <button id="tab-twitch" role="tab" type="button" aria-controls="site-panel" aria-selected="false" tabindex="-1">Twitch</button>
+        <button id="tab-kick" role="tab" type="button" aria-controls="site-panel" aria-selected="false" tabindex="-1">Kick</button>
+      </nav>
+
+      <section id="site-panel" role="tabpanel" aria-labelledby="tab-facebook" tabindex="0">
+        <div class="site-heading">
+          <div>
+            <h1 id="site-title">Facebook</h1>
+            <p id="site-description" class="site-subtitle">Data saving enabled</p>
+          </div>
+          <label class="toggle enable-toggle">
+            <input type="checkbox" data-setting="enabled" aria-label="Enable data saving">
+            <span class="switch-ui" aria-hidden="true"></span>
+          </label>
         </div>
-        <div class="stream-message"><span class="state-dot" aria-hidden="true"></span><strong id="quality-verification" role="status">Checking this tab…</strong></div>
-        <p id="stream-detail">Start a video to check playback.</p>
-        <div class="media-reading"><span id="media-label">Video size</span><span id="media-value" aria-describedby="stream-explanation">Not reported</span></div>
+
+        <section class="stream-state" id="stream-state" data-state="ready" aria-label="Current playback">
+          <div class="quality-readout">
+            <div><span class="readout-label">Playing</span><strong id="actual-quality">—</strong></div>
+            <svg class="quality-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg>
+            <div><span class="readout-label">Your limit</span><strong id="target-quality">360p</strong></div>
+          </div>
+          <div class="stream-message">
+            <span class="state-dot" aria-hidden="true"></span>
+            <strong id="quality-verification" role="status">Checking this tab…</strong>
+          </div>
+          <p id="stream-detail">Start a video to check playback.</p>
+          <div class="media-reading">
+            <span id="media-label">Video size</span>
+            <span id="media-value" aria-describedby="stream-explanation">Not reported</span>
+          </div>
+        </section>
+
+        <fieldset id="regular-controls">
+          <legend class="sr-only">Data saving settings</legend>
+          <div class="quality-control">
+            <div class="field-heading">
+              <label for="quality">Quality limit</label>
+              <span class="shortcut" title="Cycle quality on the website"><kbd>Alt</kbd> + <kbd>Q</kbd></span>
+            </div>
+            <select id="quality" data-setting="quality" aria-describedby="quality-help"></select>
+            <button id="quality-retry" type="button" hidden>Retry quality selection</button>
+            <p class="help" id="quality-help">Applies when a lower stream is available.</p>
+          </div>
+
+          <details id="advanced-controls">
+            <summary>More controls<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m5 3 5 5-5 5"/></svg></summary>
+            <p id="capability-note" class="help" hidden>YouTube manages autoplay, buffering, and offscreen playback. Only quality and video blocking are managed here.</p>
+            <div class="toggle-list">
+              <label class="toggle setting"><span><strong>Click to play</strong><small>Stop videos starting on their own.</small></span><input type="checkbox" data-setting="stopAutoplay"><span class="switch-ui" aria-hidden="true"></span></label>
+              <label class="toggle setting"><span><strong>Limit preloading</strong><small>Ask videos to wait before buffering.</small></span><input type="checkbox" data-setting="preventPreload"><span class="switch-ui" aria-hidden="true"></span></label>
+              <label class="toggle setting"><span><strong>Pause offscreen</strong><small>Pause after you scroll past a video.</small></span><input type="checkbox" data-setting="pauseOffscreen"><span class="switch-ui" aria-hidden="true"></span></label>
+              <label class="toggle setting danger"><span><strong>Block all media (Video &amp; Audio)</strong><small>Stops media requests. Video and stream audio will be blocked.</small></span><input type="checkbox" data-setting="strictBlock"><span class="switch-ui" aria-hidden="true"></span></label>
+            </div>
+            <div class="reading-details">
+              <h2>Activity &amp; reading details</h2>
+              <section class="activity" aria-label="Activity for this website">
+                <div><strong id="stat-videos">0</strong><span>Plays within cap</span></div>
+                <div><strong id="stat-autoplays">0</strong><span>Videos stopped</span></div>
+              </section>
+              <p class="help">Counts for this site since v1.3. Data saved is not measured.</p>
+              <p class="help" id="stream-explanation">No active video reading yet.</p>
+              <p class="help" id="native-tip"></p>
+              <section class="diagnostics-panel" id="diagnostics-panel" aria-label="Playback diagnostics">
+                <h2>Playback diagnostics</h2>
+                <div class="diagnostic-grid">
+                  <div><span class="diag-label">Surface</span><strong id="diag-surface">Default</strong></div>
+                  <div><span class="diag-label">Intervention</span><strong id="diag-intervention">Ready</strong></div>
+                  <div><span class="diag-label">Compliance</span><strong id="diag-compliance">Pending</strong></div>
+                </div>
+                <p class="help" id="diag-message">No active playback issues observed.</p>
+                <button id="copy-diagnostics" class="secondary-button" type="button">Copy redacted diagnostics</button>
+                <span id="copy-status" class="sr-only" role="status"></span>
+              </section>
+            </div>
+          </details>
+        </fieldset>
       </section>
-      <fieldset id="regular-controls">
-        <legend class="sr-only">Data saving settings</legend>
-        <div class="quality-control">
-          <div class="field-heading"><label for="quality">Quality limit</label><span class="shortcut" title="Cycle quality on the website"><kbd>Alt</kbd> + <kbd>Q</kbd></span></div>
-          <select id="quality" data-setting="quality" aria-describedby="quality-help"></select>
-          <button id="quality-retry" type="button" hidden>Retry quality selection</button><p class="help" id="quality-help">Applies when a lower stream is available.</p>
+
+      <footer>
+        <button class="text-button" id="media-tools" type="button">Open media tools</button>
+        <span id="saved" class="sr-only" role="status">Changes save automatically</span>
+        <button class="text-button" id="native-settings" type="button">Site settings <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M5 3h8v8M13 3 3 13"/></svg></button>
+      </footer>
+    </section>
+
+    <section id="view-tools" role="tabpanel" aria-labelledby="mode-tools" hidden>
+      <div class="tools-hero">
+        <div class="tools-status-row">
+          <p id="status" role="status">Connecting to this tab…</p>
+          <span id="audio-badge" class="status-pill">Off</span>
         </div>
-        <details id="advanced-controls">
-          <summary>More controls<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m5 3 5 5-5 5"/></svg></summary>
-          <p id="capability-note" class="help" hidden>YouTube manages autoplay, buffering, and offscreen playback. Only quality and video blocking are managed here.</p>
-          <div class="toggle-list">
-            <label class="toggle setting"><span><strong>Click to play</strong><small>Stop videos starting on their own.</small></span><input type="checkbox" data-setting="stopAutoplay"><span class="switch-ui" aria-hidden="true"></span></label>
-            <label class="toggle setting"><span><strong>Limit preloading</strong><small>Ask videos to wait before buffering.</small></span><input type="checkbox" data-setting="preventPreload"><span class="switch-ui" aria-hidden="true"></span></label>
-            <label class="toggle setting"><span><strong>Pause offscreen</strong><small>Pause after you scroll past a video.</small></span><input type="checkbox" data-setting="pauseOffscreen"><span class="switch-ui" aria-hidden="true"></span></label>
-            <label class="toggle setting danger"><span><strong>Block all media (Video &amp; Audio)</strong><small>Stops media requests. Video and stream audio will be blocked.</small></span><input type="checkbox" data-setting="strictBlock"><span class="switch-ui" aria-hidden="true"></span></label>
+        <p id="error" role="alert" hidden></p>
+        <button class="primary" id="audio" type="button" disabled>Enable audio processing</button>
+        <p id="audio-state" class="audio-sub" role="status">Audio is unchanged until enabled.</p>
+      </div>
+
+      <nav class="tools-subtabs" role="tablist" aria-label="Media tool panels">
+        <button id="subtab-audio" role="tab" type="button" aria-selected="true" aria-controls="subpanel-audio">Audio &amp; EQ</button>
+        <button id="subtab-playback" role="tab" type="button" aria-selected="false" aria-controls="subpanel-playback">Playback</button>
+        <button id="subtab-stream" role="tab" type="button" aria-selected="false" aria-controls="subpanel-stream">Stream</button>
+      </nav>
+
+      <div id="subpanel-audio" role="tabpanel" aria-labelledby="subtab-audio" class="tools-pane">
+        <div class="studio-card">
+          <div class="field-heading">
+            <label for="volume">Tab volume</label>
+            <output id="volume-value" for="volume" class="accent-readout">100%</output>
           </div>
-          <div class="reading-details">
-            <h2>Activity &amp; reading details</h2>
-            <section class="activity" aria-label="Activity for this website">
-              <div><strong id="stat-videos">0</strong><span>Plays within cap</span></div>
-              <div><strong id="stat-autoplays">0</strong><span>Videos stopped</span></div>
-            </section>
-            <p class="help">Counts for this site since v1.3. Data saved is not measured.</p>
-            <p class="help" id="stream-explanation">No active video reading yet.</p>
-            <p class="help" id="native-tip"></p>
-            <section class="diagnostics-panel" id="diagnostics-panel" aria-label="Playback diagnostics">
-              <h2>Playback diagnostics</h2>
-              <div class="diagnostic-grid">
-                <div><span class="diag-label">Surface:</span><strong id="diag-surface">Default</strong></div>
-                <div><span class="diag-label">Intervention:</span><strong id="diag-intervention">Ready</strong></div>
-                <div><span class="diag-label">Compliance:</span><strong id="diag-compliance">Pending</strong></div>
-              </div>
-              <p class="help" id="diag-message">No active playback issues observed.</p>
-              <button id="copy-diagnostics" class="secondary-button" type="button">Copy redacted diagnostics</button>
-              <span id="copy-status" class="sr-only" role="status"></span>
-            </section>
+          <input id="volume" type="range" min="0" max="200" step="1" style="--val:50%">
+          <div class="volume-precise">
+            <label for="volume-number">Exact %</label>
+            <input id="volume-number" type="number" min="0" max="200" step="1" value="100">
+            <button id="volume-normal" class="chip-btn" type="button">100%</button>
           </div>
-        </details>
-      </fieldset>
+          <p id="source-audio" class="help"></p>
+        </div>
+
+        <div class="studio-card">
+          <div class="field-heading">
+            <label for="preset">Sound profile</label>
+            <button id="audio-reset" class="text-button" type="button">Reset sound</button>
+          </div>
+          <div class="pill-group" role="group" aria-label="Sound presets">
+            <button type="button" class="pill-btn" data-preset-pill="flat" aria-pressed="true">Flat</button>
+            <button type="button" class="pill-btn" data-preset-pill="speech" aria-pressed="false">Speech</button>
+            <button type="button" class="pill-btn" data-preset-pill="night" aria-pressed="false">Night</button>
+          </div>
+          <select id="preset" class="sr-only" aria-hidden="true" tabindex="-1">
+            <option value="flat">Flat · Original balance</option>
+            <option value="speech">Speech · Clearer dialogue</option>
+            <option value="night">Night · Softer loud moments</option>
+            <option value="custom" disabled>Custom</option>
+          </select>
+          <div id="eq" class="eq-rack" aria-label="5-band equalizer"></div>
+          <div class="check-row">
+            <label class="check-pill"><input id="compressor" type="checkbox"><span>Compress peaks</span></label>
+            <label class="check-pill"><input id="bypass" type="checkbox"><span>Bypass effects</span></label>
+          </div>
+        </div>
+      </div>
+
+      <div id="subpanel-playback" role="tabpanel" aria-labelledby="subtab-playback" class="tools-pane" hidden>
+        <div class="studio-card">
+          <label for="player" class="compact-label">Video to control</label>
+          <select id="player"><option value="auto">Automatic · Playing visible video</option></select>
+          <p id="selected-player" class="help">No video selected.</p>
+        </div>
+
+        <div class="studio-card">
+          <div class="field-heading">
+            <label for="speed">Playback speed</label>
+            <button id="normal-speed" class="chip-btn" type="button">1×</button>
+          </div>
+          <div class="pill-group speed-pills" role="group" aria-label="Quick playback speeds">
+            <button type="button" class="pill-btn" data-speed-pill="0.5" aria-pressed="false">0.5×</button>
+            <button type="button" class="pill-btn" data-speed-pill="1" aria-pressed="true">1×</button>
+            <button type="button" class="pill-btn" data-speed-pill="1.25" aria-pressed="false">1.25×</button>
+            <button type="button" class="pill-btn" data-speed-pill="1.5" aria-pressed="false">1.5×</button>
+            <button type="button" class="pill-btn" data-speed-pill="2" aria-pressed="false">2×</button>
+          </div>
+          <select id="speed">
+            <option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="0.75">0.75×</option>
+            <option value="1" selected>1× · Normal</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option>
+            <option value="2">2×</option><option value="3">3×</option><option value="4">4×</option>
+          </select>
+
+          <div class="transport-grid">
+            <button type="button" class="tool-btn" data-action="seek" data-value="-10">−10s</button>
+            <button type="button" class="tool-btn" data-action="seek" data-value="10">+10s</button>
+            <button type="button" class="tool-btn" data-action="mute" id="mute">Mute</button>
+            <button type="button" class="tool-btn" data-action="pip">PiP</button>
+          </div>
+
+          <div class="live-controls">
+            <button id="sync-live" class="tool-btn sync-btn" type="button" data-action="sync-live" data-value="3" hidden>Fix delay · 3×</button>
+            <button id="catch-up" class="tool-btn" type="button" data-action="catch-up" hidden>Catch up gently · 1.1×</button>
+            <button id="go-live" class="tool-btn" type="button" data-action="go-live" hidden>Go live · 1×</button>
+            <label id="auto-sync-wrap" class="check-pill sync-toggle" hidden>
+              <input id="auto-sync" type="checkbox">
+              <span>Smart auto-sync (auto 1.25×–3× when behind live)</span>
+            </label>
+          </div>
+          <p id="live-position" role="status" class="help" hidden></p>
+        </div>
+
+        <div class="studio-card">
+          <div class="field-heading">
+            <span class="compact-label">Repeat section (A–B loop)</span>
+            <span id="loop" role="status" class="loop-badge">No loop</span>
+          </div>
+          <div class="loop-row">
+            <button type="button" class="tool-btn" data-action="loop-a">Set A</button>
+            <button type="button" class="tool-btn" data-action="loop-b">Set B</button>
+            <button type="button" class="tool-btn" data-action="clear-loop">Clear</button>
+          </div>
+          <p id="playback-note" class="help"></p>
+        </div>
+      </div>
+
+      <div id="subpanel-stream" role="tabpanel" aria-labelledby="subtab-stream" class="tools-pane" hidden>
+        <section id="stream-quality-controls" class="studio-card" hidden aria-labelledby="stream-quality-label">
+          <div class="field-heading">
+            <label id="stream-quality-label" for="stream-quality">Native stream ceiling</label>
+            <button id="quality-refresh" class="chip-btn" type="button">Retry</button>
+          </div>
+          <select id="stream-quality" disabled><option value="">Read available qualities first</option></select>
+          <p id="quality-state" role="status" class="help">Uses this player’s native menu. No invented resolutions.</p>
+          <p id="platform-note" class="help" hidden>Shared with Saver settings. Decoded resolution verifies actual quality.</p>
+        </section>
+
+        <div class="studio-card">
+          <h2 class="compact-label">Live player telemetry</h2>
+          <dl id="diagnostics" class="diag-list"></dl>
+          <p class="help">Buffer distance is not end-to-end broadcaster latency. No uploads or remote tracking.</p>
+        </div>
+      </div>
     </section>
   </main>
-  <footer><button class="text-button" id="media-tools" type="button">Open media tools</button><span id="saved" class="sr-only" role="status">Changes save automatically</span><button class="text-button" id="native-settings" type="button">Site settings <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M5 3h8v8M13 3 3 13"/></svg></button></footer>
 </body>
 </html>

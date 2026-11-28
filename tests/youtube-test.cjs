@@ -11,6 +11,13 @@ assert.equal(YT.parseQualityLabel(null, 480), 480);
 assert.equal(YT.parseQualityLabel(null, null, 'small'), 240);
 assert.equal(YT.parseQualityLabel(null, null, 'medium'), 360);
 assert.equal(YT.parseQualityLabel(null, null, 'hd720'), 720);
+assert.equal(YT.parseQualityLabel('4K', null), 2160, '4K must not parse as 4p');
+assert.equal(YT.parseQualityLabel('8K60', null), 4320, '8K must not parse as 8p');
+
+const progOnlyMatch = YT.limitYouTubeStreamingData(JSON.stringify({
+  streamingData: { formats: [{ itag: 18, height: 360, qualityLabel: '360p' }] }
+}), '480');
+assert.equal(progOnlyMatch.selected, 360, 'Progressive-only within cap must report actual resolution');
 
 // 2. YouTube Quality String Mappings
 assert.equal(YT.getQualityString(144), 'tiny');
@@ -135,5 +142,32 @@ assert.equal(radioNoAudioResult.audioFallback, true);
 const parsedRadioNoAudio = JSON.parse(radioNoAudioResult.text);
 assert.equal(parsedRadioNoAudio.streamingData.formats.length, 1, 'Must retain lowest progressive format as audio fallback');
 assert.equal(parsedRadioNoAudio.streamingData.formats[0].qualityLabel, '360p');
+
+// Regression: Prefer H.264/VP9 over AV1 at <= maxResolution when both exist (avoid low-res AV1 GPU corruption), keep AV1 if sole option
+const mixedCodecYt = {
+  streamingData: {
+    adaptiveFormats: [
+      { itag: 395, width: 426, height: 240, qualityLabel: '240p', mimeType: 'video/mp4; codecs="av01.0.00M.08"' },
+      { itag: 133, width: 426, height: 240, qualityLabel: '240p', mimeType: 'video/mp4; codecs="avc1.4d4015"' },
+      { itag: 134, width: 640, height: 360, qualityLabel: '360p', mimeType: 'video/mp4; codecs="avc1.4d401e"' },
+      { itag: 140, mimeType: 'audio/mp4; codecs="mp4a.40.2"' }
+    ]
+  }
+};
+const ytCodecRes = YT.limitYouTubeStreamingData(JSON.stringify(mixedCodecYt), '360');
+const ytCodecParsed = JSON.parse(ytCodecRes.text);
+const keptYtIds = ytCodecParsed.streamingData.adaptiveFormats.map(f => f.itag);
+assert.ok(keptYtIds.includes(133) && keptYtIds.includes(134) && !keptYtIds.includes(395), 'Must drop low-res AV1 when H.264 exists');
+
+const av1OnlyYt = {
+  streamingData: {
+    adaptiveFormats: [
+      { itag: 395, width: 456, height: 256, qualityLabel: '256p', mimeType: 'video/mp4; codecs="av01.0.00M.08"' },
+      { itag: 140, mimeType: 'audio/mp4; codecs="mp4a.40.2"' }
+    ]
+  }
+};
+const av1OnlyRes = YT.limitYouTubeStreamingData(JSON.stringify(av1OnlyYt), '360');
+assert.ok(JSON.parse(av1OnlyRes.text).streamingData.adaptiveFormats.some(f => f.itag === 395), 'Must keep AV1 if it is the sole option');
 
 console.log('PASS: YouTube adaptiveFormats pruning, resolution parsing, audio preservation, Radio Mode, and quality mappings');

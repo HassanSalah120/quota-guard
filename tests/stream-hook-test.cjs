@@ -25,7 +25,7 @@ function hook({enabled = 'yes', quality = '360', text = playlist, chunkSize = 7}
     }
   });
   vm.runInContext('window = globalThis', context);
-  for (const file of ['hls-quality.js', 'dash-quality.js', 'youtube-quality.js', 'stream-hook.js']) {
+  for (const file of ['hls-quality.js', 'dash-quality.js', 'youtube-quality.js', 'x-quality.js', 'stream-hook.js']) {
     vm.runInContext(fs.readFileSync(path.join(dir, file), 'utf8'), context);
   }
   return {context, attrs};
@@ -107,6 +107,53 @@ function hook({enabled = 'yes', quality = '360', text = playlist, chunkSize = 7}
   assert.equal(fbMultiJson.feed[0].playable_url_quality_hd, 'https://video.fbcdn.net/sd1.mp4', 'Video 1 redirects to SD 1');
   assert.equal(fbMultiJson.feed[1].playable_url_quality_hd, 'https://video.fbcdn.net/sd2.mp4', 'Video 2 redirects to SD 2');
   assert.equal(fbMultiJson.feed[2].playable_url_quality_hd, 'https://video.fbcdn.net/hd3_only.mp4', 'Video 3 without SD retains its own HD URL');
+
+  // Regression: NDJSON Facebook GraphQL HD MP4 redirection
+  const ndjsonFb = [
+    JSON.stringify({ id: 'a', playable_url: 'https://video.fbcdn.net/sdA.mp4', playable_url_quality_hd: 'https://video.fbcdn.net/hdA.mp4' }),
+    JSON.stringify({ id: 'b', label: 'metadata' })
+  ].join('\n');
+  const ndjsonHook = hook({ enabled: 'yes', quality: '360', text: ndjsonFb });
+  const ndjsonText = await (await ndjsonHook.context.fetch('https://www.facebook.com/api/graphql/')).text();
+  assert.equal(JSON.parse(ndjsonText.split('\n')[0]).playable_url_quality_hd, 'https://video.fbcdn.net/sdA.mp4');
+
+  // Regression: X GraphQL progressive MP4 video_info.variants capping
+  const xGraphql = JSON.stringify({
+    data: {
+      video_info: {
+        duration_millis: 15000,
+        variants: [
+          { bitrate: 432000, content_type: 'video/mp4', url: 'https://video.twimg.com/ext_tw_video/1/pu/vid/avc1/320x568/low.mp4' },
+          { bitrate: 832000, content_type: 'video/mp4', url: 'https://video.twimg.com/ext_tw_video/1/pu/vid/avc1/360x640/med.mp4' },
+          { bitrate: 2176000, content_type: 'video/mp4', url: 'https://video.twimg.com/ext_tw_video/1/pu/vid/avc1/720x1280/hd.mp4' },
+          { content_type: 'application/x-mpegURL', url: 'https://video.twimg.com/ext_tw_video/1/pl/master.m3u8' }
+        ]
+      }
+    }
+  });
+  const xHook = hook({ enabled: 'yes', quality: '360', text: xGraphql });
+  const xJson = await (await xHook.context.fetch('https://x.com/i/api/graphql/abc/TweetDetail')).json();
+  const keptMp4s = xJson.data.video_info.variants.filter(v => v.content_type === 'video/mp4');
+  assert.equal(keptMp4s.length, 2, 'Must strip 720p MP4 variant while keeping <=360p MP4s');
+  assert.ok(!keptMp4s.some(v => v.url.includes('720x1280')));
+  assert.ok(xJson.data.video_info.variants.some(v => v.content_type === 'application/x-mpegURL'), 'Must preserve HLS master playlist');
+
+  const xAv1Json = JSON.stringify({
+    data: {
+      video_info: {
+        duration_millis: 12000,
+        variants: [
+          { bitrate: 150000, content_type: 'video/mp4', url: 'https://video.twimg.com/ext_tw_video/1/pu/vid/av01/456x256/av1.mp4' },
+          { bitrate: 350000, content_type: 'video/mp4', url: 'https://video.twimg.com/ext_tw_video/1/pu/vid/avc1/640x360/h264.mp4' },
+          { bitrate: 2176000, content_type: 'video/mp4', url: 'https://video.twimg.com/ext_tw_video/1/pu/vid/avc1/1280x720/hd.mp4' }
+        ]
+      }
+    }
+  });
+  const xAv1Hook = hook({ enabled: 'yes', quality: '360', text: xAv1Json });
+  const xAv1Out = await (await xAv1Hook.context.fetch('https://x.com/i/api/graphql/abc/TweetDetail')).json();
+  const xAv1Urls = xAv1Out.data.video_info.variants.map(v => v.url);
+  assert.deepEqual(xAv1Urls, ['https://video.twimg.com/ext_tw_video/1/pu/vid/avc1/640x360/h264.mp4'], 'Must prefer H.264 over low-res AV1 variant');
 
   console.log('PASS: Off/default bypass, chunked HLS and UTF-8 JSON, all body readers, clones, bodyUsed, in-flight settings');
 })().catch(error => { console.error(error); process.exitCode = 1; });

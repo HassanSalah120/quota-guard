@@ -16,6 +16,8 @@ assert.equal(parseGearResolution('normal_720_0'), 720);
 assert.equal(parseGearResolution('lower_540_0'), 540);
 assert.equal(parseGearResolution('lowest_360_0'), 360);
 assert.equal(parseGearResolution('adapt_lower_720_1'), 720);
+assert.equal(parseGearResolution('h264_1080p'), 1080, 'Codec prefix h264 must not parse as 264p');
+assert.equal(parseGearResolution('v1_720p'), 720, 'Version prefix v1 must not parse as 1p');
 assert.equal(parseGearResolution(null), null);
 
 // Sample TikTok API feed response with camelCase bitrateInfo
@@ -164,5 +166,24 @@ assert.equal(realVid.playAddr.Uri, 'uri_540', 'Must sync Uri to 540p stream');
 assert.equal(realVid.playAddr.UrlKey, 'urlkey_540', 'Must sync UrlKey to 540p stream');
 assert.equal(realVid.playAddr.Height, 960, 'Must sync Height to 540p dimensions');
 assert.equal(realVid.playAddr.UrlList[0], 'https://v16-web.tiktokcdn.com/540p.mp4');
+
+// Regression: Prefer H.264 over lower-bitrate ByteVC1 at equal resolution and drop mismatched ByteVC1 URLs
+const mixedTikTok = {
+  video: {
+    playAddr: 'https://v16.tiktok.com/1080_h264.mp4',
+    playAddrH264: { UrlList: ['https://v16.tiktok.com/1080_h264.mp4'] },
+    playAddrBytevc1: { UrlList: ['https://v16.tiktok.com/1080_bytevc1.mp4'] },
+    bitrateInfo: [
+      { GearName: 'lower_540_bytevc1', CodecType: 1, is_bytevc1: 1, Bitrate: 420000, PlayAddr: { Height: 960, Width: 540, UrlList: ['https://v16.tiktok.com/540_bytevc1.mp4'] } },
+      { GearName: 'lower_540_0', CodecType: 0, is_bytevc1: 0, Bitrate: 650000, PlayAddr: { Height: 960, Width: 540, UrlList: ['https://v16.tiktok.com/540_h264.mp4'] } },
+      { GearName: 'normal_1080_0', CodecType: 0, is_bytevc1: 0, Bitrate: 2200000, PlayAddr: { Height: 1920, Width: 1080, UrlList: ['https://v16.tiktok.com/1080_h264.mp4'] } }
+    ]
+  }
+};
+const mixedTtRes = limitTikTok(JSON.stringify(mixedTikTok), '540');
+const mixedTtParsed = JSON.parse(mixedTtRes.text);
+assert.equal(mixedTtParsed.video.playAddr, 'https://v16.tiktok.com/540_h264.mp4');
+assert.equal(mixedTtParsed.video.playAddrH264.UrlList[0], 'https://v16.tiktok.com/540_h264.mp4');
+assert.equal(mixedTtParsed.video.playAddrBytevc1, undefined, 'Must clear stale/mismatched ByteVC1 slot when H.264 chosen');
 
 console.log('PASS: TikTok bitrateInfo/bit_rate pruning, gear resolution parsing, playAddr redirection, and fallback');

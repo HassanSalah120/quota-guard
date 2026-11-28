@@ -4,7 +4,13 @@ import path from 'node:path';
 import os from 'node:os';
 import assert from 'node:assert/strict';
 
-const BROWSER_PATH = process.env.QG_BROWSER_PATH || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
+const BROWSER_PATH = process.env.QG_BROWSER_PATH || (
+  process.platform === 'win32'
+    ? 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
+    : (process.platform === 'darwin'
+        ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+        : '/usr/bin/google-chrome')
+);
 const EXT_PATH = process.env.QG_EXTENSION_PATH ? path.resolve(process.env.QG_EXTENSION_PATH) : path.resolve(import.meta.dirname, '..');
 let CDP_PORT;
 
@@ -240,11 +246,43 @@ try {
   if(process.env.QG_SCREENSHOT_DIR){
     fs.mkdirSync(process.env.QG_SCREENSHOT_DIR,{recursive:true});
     await session.eval("document.activeElement.blur()");
+    await new Promise(r => setTimeout(r, 180));
     const shot=await session.send('Page.captureScreenshot',{format:'png'});
     fs.writeFileSync(path.join(process.env.QG_SCREENSHOT_DIR,'quotaguard-popup.png'),Buffer.from(shot.data,'base64'));
   }
   console.log(`✓ Popup fits at ${uiCheck.width}×${uiCheck.height}, advanced controls collapsed`);
   console.log('✓ Accurate TikTok values, explicit YouTube capabilities, keyboard tabs, focus styles, persisted off switch');
+
+  // Verify Media Tools opens inside the popup itself (no side panel) and fits at 400px
+  await session.eval("document.getElementById('media-tools').click()");
+  const inPopupTools = await session.eval(`(() => ({
+    saverHidden: document.getElementById('view-saver').hidden,
+    toolsHidden: document.getElementById('view-tools').hidden,
+    hasAudioButton: !!document.getElementById('audio'),
+    eqCount: document.querySelectorAll('#eq input[type="range"]').length,
+    overflow: document.documentElement.scrollWidth > innerWidth,
+    height: document.body.offsetHeight
+  }))()`);
+  assert.equal(inPopupTools.saverHidden, true, 'Saver view must hide when switching to Media Tools');
+  assert.equal(inPopupTools.toolsHidden, false, 'Media Tools must open inline inside the popup');
+  assert.equal(inPopupTools.hasAudioButton, true);
+  assert.equal(inPopupTools.eqCount, 5);
+  assert.equal(inPopupTools.overflow, false, 'In-popup Media Tools must not overflow horizontally');
+  assert.ok(inPopupTools.height <= 600, `In-popup Media Tools ${inPopupTools.height}px must fit 600px frame`);
+  await session.eval("document.getElementById('subtab-playback').click()");
+  assert.equal(await session.eval("document.getElementById('subpanel-playback').hidden"), false);
+  await session.eval("document.getElementById('subtab-stream').click()");
+  assert.equal(await session.eval("document.getElementById('subpanel-stream').hidden"), false);
+  if (process.env.QG_SCREENSHOT_DIR) {
+    await session.eval("document.getElementById('subtab-audio').click()");
+    await session.eval("document.activeElement?.blur()");
+    await new Promise(r => setTimeout(r, 80));
+    const toolsShot = await session.send('Page.captureScreenshot', {format: 'png'});
+    fs.writeFileSync(path.join(process.env.QG_SCREENSHOT_DIR, 'quotaguard-media-tools.png'), Buffer.from(toolsShot.data, 'base64'));
+  }
+  await session.eval("document.getElementById('mode-saver').click()");
+  assert.equal(await session.eval("document.getElementById('view-saver').hidden"), false);
+  console.log(`✓ In-popup Media Tools fits at 400×${inPopupTools.height} with sub-tabs and zero sidebar`);
 
   session.close();
   console.log('\n=== POPUP UI SMOKE TEST PASSED 100% ===');

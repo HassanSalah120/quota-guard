@@ -11,4 +11,7 @@ assert.equal(M.normalize({mode:'invalid',volume:900,eq:[-90,90]}).volume,200);
 assert.deepEqual(Array.from(M.normalize({eq:[-90,90]}).eq),[-12,12,0,0,0]);
 assert.equal(M.audioPreset('speech').compressor,true);
 assert.equal(M.audioPreset('flat').volume,100);
-console.log('PASS: Audio defaults, bounded preferences, retired video settings ignored, audio presets');
+assert.equal(M.defaults.autoSync, false, 'Smart auto-sync defaults to false');
+assert.equal(M.normalize({autoSync: true}).autoSync, true);
+assert.equal(M.normalize({autoSync: 'yes'}).autoSync, false, 'Non-boolean autoSync normalizes to false');
+console.log('PASS: Audio defaults, bounded preferences, retired video settings ignored, audio presets, autoSync');

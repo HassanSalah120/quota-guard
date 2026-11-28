@@ -17,6 +17,7 @@
   }
   class Coordinator {
     constructor(site) {
+      this.site = site;
       this.adapter = new QuotaGuardStreamQuality.NativeQuality(site);
       this.video=null; this.revision=0; this.timers=[]; this.attempts=0; this.state='idle'; this.note='';
     }
@@ -47,6 +48,13 @@
       if(this.attempts>=3) return;
       const resolution=Math.min(this.video.videoWidth || 0,this.video.videoHeight || 0);
       if(this.state==='applied' && resolution>0 && resolution<=Number(this.settings.quality))return;
+      const appliedAttr = typeof document !== 'undefined' ? document.documentElement?.getAttribute('data-qg-quality-applied') || '' : '';
+      const hlsApplied = this.site === 'kick' && /HLS cap applied|Radio mode/i.test(appliedAttr);
+      if (hlsApplied && resolution > 0 && resolution <= Number(this.settings.quality)) {
+        this.state = 'applied';
+        this.note = 'Enforced via HLS manifest filtering.';
+        return;
+      }
       this.attempts++;
       const current=()=>revision===this.revision && this.video?.isConnected;
       try {
@@ -59,6 +67,11 @@
         this.state='applied'; this.note=this.adapter.note;
       } catch(error) {
         if(!current())return;
+        if (hlsApplied) {
+          this.state = 'applied';
+          this.note = 'Enforced via HLS manifest filtering.';
+          return;
+        }
         this.state=this.attempts>=3?'failed':'pending'; this.note=error.message;
       }
     }
