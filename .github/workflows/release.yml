@@ -1,0 +1,38 @@
+name: Publish Release ZIP
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Build verified extension ZIP
+        run: python scripts/package_release.py
+
+      - name: Upload or create GitHub Release with extension ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          EXT_ZIP="dist/quota-guard-v${VERSION}.zip"
+          SUMS="dist/SHA256SUMS-v${VERSION}.txt"
+          test -f "$EXT_ZIP"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$EXT_ZIP" "$SUMS" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "$EXT_ZIP" "$SUMS" --title "QuotaGuard v${VERSION}" --generate-notes
+          fi

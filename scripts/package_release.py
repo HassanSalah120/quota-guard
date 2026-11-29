@@ -101,7 +101,7 @@ Documentation: https://github.com/HassanSalah120/quota-guard#readme
 Releases: https://github.com/HassanSalah120/quota-guard/releases/latest
 License: MIT (see LICENSE)
 '''
-    install += '\nLocal candidate: Twitch live/VOD ceiling changes passed a bounded check.\nKick native quality is BLOCKED in the tested layout; a 360p automatic stream\nis not proof of extension enforcement. See COMPATIBILITY.md for evidence limits.\n'
+    install += '\nNotes: Twitch uses native rendition selection; Kick uses worker-scoped HLS manifest\nfiltering alongside native selector fallback. See COMPATIBILITY.md for evidence limits.\n'
     entries['INSTALL.txt'] = install.encode('utf-8')
     entries['COMPATIBILITY.md'] = source('docs/research/core-integration.md')
     extension = DIST / f'quota-guard-v{VERSION}.zip'
