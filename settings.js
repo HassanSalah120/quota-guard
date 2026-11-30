@@ -79,6 +79,23 @@
     return out;
   }
 
+  function normalizeBadgePosition(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const x = Number(raw.x), y = Number(raw.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    const clamp01 = v => Math.round(Math.min(1, Math.max(0, v)) * 10000) / 10000;
+    return { x: clamp01(x), y: clamp01(y) };
+  }
+
+  function normalizeBadgePositions(raw) {
+    const out = {};
+    for (const site of Object.keys(DEFAULTS)) {
+      const pos = normalizeBadgePosition(raw?.[site]);
+      if (pos) out[site] = pos;
+    }
+    return out;
+  }
+
   function siteForHost(hostname) {
     const h = String(hostname || '').toLowerCase();
     if (h === 'facebook.com' || h.endsWith('.facebook.com')) return 'facebook';
@@ -90,5 +107,5 @@
     return null;
   }
 
-  root.QuotaGuard = { DEFAULTS, DEFAULT_STATS, SITE_NAMES, MEDIA_SITE_NAMES, QUALITY_OPTIONS, CAPABILITIES, normalize, normalizeStats, siteForHost };
+  root.QuotaGuard = { DEFAULTS, DEFAULT_STATS, SITE_NAMES, MEDIA_SITE_NAMES, QUALITY_OPTIONS, CAPABILITIES, normalize, normalizeStats, normalizeBadgePosition, normalizeBadgePositions, siteForHost };
 })(globalThis);

@@ -159,7 +159,7 @@ async function syncBlockingRules() {
 // One writer prevents lost counter updates when several tabs report together.
 let storageQueue = settingsReady;
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (!['qg-stat', 'qg-setting', 'qg-diag-record'].includes(message?.type)) return;
+  if (!['qg-stat', 'qg-setting', 'qg-diag-record', 'qg-badge-position'].includes(message?.type)) return;
   if (chrome.runtime.id && sender.id !== chrome.runtime.id) {
     sendResponse({ok: false});
     return;
@@ -174,6 +174,22 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
     QuotaGuardDiagnostics.recordEvent({...message.event, platform: senderSite})
       .then(recorded => sendResponse({ok: recorded}), () => sendResponse({ok: false}));
+    return true;
+  }
+  if (message.type === 'qg-badge-position') {
+    const pos = message.position === null ? null : QuotaGuard.normalizeBadgePosition(message.position);
+    if (!senderSite || (message.position !== null && !pos)) {
+      sendResponse({ok: false});
+      return;
+    }
+    storageQueue = storageQueue.catch(() => {}).then(async () => {
+      const stored = await chrome.storage.local.get('badgePositions');
+      const badgePositions = QuotaGuard.normalizeBadgePositions(stored.badgePositions);
+      if (pos === null) delete badgePositions[senderSite];
+      else badgePositions[senderSite] = pos;
+      await chrome.storage.local.set({badgePositions});
+    });
+    storageQueue.then(() => sendResponse({ok: true}), () => sendResponse({ok: false}));
     return true;
   }
   const site = message.type === 'qg-stat' ? senderSite : message.site;

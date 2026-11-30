@@ -36,6 +36,17 @@ assert.equal(Q.normalizeStats().facebook.videosCapped, 0);
 assert.equal(Q.normalizeStats({x: {videosCapped: 5, mbSavedEst: 90}}).x.videosCapped, 5);
 assert.equal(Q.normalizeStats({x: {videosCapped: 5, mbSavedEst: 90}}).x.mbSavedEst, undefined);
 assert.equal(Q.normalizeStats({x: {videosCapped: -1}}).x.videosCapped, 0);
+assert.deepEqual(Q.normalizeBadgePosition({x: 0.25, y: 0.75}), {x: 0.25, y: 0.75});
+assert.deepEqual(Q.normalizeBadgePosition({x: -0.5, y: 2.3}), {x: 0, y: 1});
+assert.equal(Q.normalizeBadgePosition(null), null);
+assert.equal(Q.normalizeBadgePosition({x: 'bad', y: 0.5}), null);
+assert.equal(Q.normalizeBadgePosition({x: NaN, y: Infinity}), null);
+assert.deepEqual(Q.normalizeBadgePositions({
+  youtube: {x: 0.81234, y: 0.12346},
+  tiktok: {x: -1, y: 5},
+  unknown: {x: 0.5, y: 0.5},
+  x: 'invalid'
+}), {youtube: {x: 0.8123, y: 0.1235}, tiktok: {x: 0, y: 1}});
 assert.equal(V.formatMediaBytes(1500000), '1.50 MB');
 assert.equal(V.formatMediaBytes(12000), '12.0 KB');
 assert.equal(V.parseResolution('360p'), 360);

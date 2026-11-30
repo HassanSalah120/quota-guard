@@ -51,7 +51,9 @@
   font: 500 11px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif !important;
   text-transform: none !important;
   letter-spacing: normal !important;
-  cursor: pointer !important;
+  cursor: grab !important;
+  user-select: none !important;
+  touch-action: none !important;
   opacity: 0 !important;
   pointer-events: none !important;
   transition: opacity .15s ease-out !important;
@@ -64,6 +66,14 @@
 .qg-player:focus-within > .qg-pill-badge,
 .qg-pill-badge:focus-visible { opacity: 1 !important; pointer-events: auto !important; }
 .qg-pill-badge:hover { background: #282d35 !important; border-color: #8ce3c1 !important; }
+.qg-pill-badge.qg-dragging {
+  cursor: grabbing !important;
+  opacity: 1 !important;
+  pointer-events: auto !important;
+  background: #282d35 !important;
+  border-color: #8ce3c1 !important;
+  transition: none !important;
+}
 .qg-toast {
   position: fixed !important;
   bottom: 24px !important;
