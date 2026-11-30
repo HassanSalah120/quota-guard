@@ -47,6 +47,14 @@ const sender = {id: 'qg-test-id', url: 'https://x.com/video', tab: {id: 1}};
   assert.equal((await send({type: 'qg-setting', site: 'x', key: 'quality', value: 'garbage'}, sender)).ok, false);
   assert.equal(context.QuotaGuard.normalize({twitch: {quality: '000'}}).twitch.quality, '360', 'Sub-144p numeric strings must be rejected');
 
+  assert.equal((await send({type: 'qg-badge-position', position: {x: 1.4, y: -0.2}}, sender)).ok, true);
+  assert.deepEqual(data.badgePositions, {x: {x: 1, y: 0}}, 'Badge position must persist normalized and clamped per sender site');
+  assert.equal((await send({type: 'qg-badge-position', position: {x: 'bad', y: 0.5}}, sender)).ok, false);
+  assert.equal((await send({type: 'qg-badge-position', position: {x: 0.5, y: 0.5}}, {id: 'other-ext', url: 'https://x.com/video'})).ok, false);
+  assert.equal((await send({type: 'qg-badge-position', position: {x: 0.5, y: 0.5}}, {id: 'qg-test-id', url: 'https://unrelated.example'})).ok, false);
+  assert.equal((await send({type: 'qg-badge-position', position: null}, sender)).ok, true);
+  assert.deepEqual(data.badgePositions, {}, 'Null badge position clears stored site override');
+
   assert.equal((await send({type: 'qg-diag-record', event: {operation: 'manifest_filter', outcome: 'success', reasonCode: 'TEST_RELAY'}}, sender)).ok, true);
   assert.equal(data.qg_diagnostics?.length, 1, 'Diagnostics relay must persist into session storage');
   assert.equal(data.qg_diagnostics[0].platform, 'x');

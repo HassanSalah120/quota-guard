@@ -7,6 +7,7 @@
 
   let settings = QuotaGuard.DEFAULTS[SITE];
   let settingsLoaded = false;
+  let badgePosition = null;
   reloadSettings();
   const streamingSite=SITE==='twitch'||SITE==='kick';
   const coordinator=QuotaGuard.CAPABILITIES[SITE].qualityAdapter==='native' && globalThis.QuotaGuardQualityCoordinator ? new QuotaGuardQualityCoordinator(SITE) : null;
@@ -121,6 +122,158 @@
     return named || video.parentElement;
   }
 
+  function clamp(value, min, max) {
+    return Math.min(max, Math.max(min, value));
+  }
+
+  function getBadgeBounds(video, container, badge) {
+    const frame = video.getBoundingClientRect();
+    const parent = container.getBoundingClientRect();
+    const scaleX = (container.offsetWidth > 0 && parent.width > 0) ? (parent.width / container.offsetWidth) : 1;
+    const scaleY = (container.offsetHeight > 0 && parent.height > 0) ? (parent.height / container.offsetHeight) : 1;
+    const hasFrame = frame.width > 0 && frame.height > 0;
+    const frameLeft = hasFrame ? Math.max(0, (frame.left - parent.left) / scaleX) : 0;
+    const frameBottom = hasFrame ? Math.max(0, (parent.bottom - frame.bottom) / scaleY) : 0;
+    const frameWidth = hasFrame ? (frame.width / scaleX) : (container.offsetWidth || parent.width / scaleX || 0);
+    const frameHeight = hasFrame ? (frame.height / scaleY) : (container.offsetHeight || parent.height / scaleY || 0);
+    const badgeRect = badge.getBoundingClientRect();
+    const badgeWidth = badge.offsetWidth || (badgeRect.width / scaleX) || 0;
+    const badgeHeight = badge.offsetHeight || (badgeRect.height / scaleY) || 0;
+    const padX = Math.min(6, Math.max(0, (frameWidth - badgeWidth) / 2));
+    const padY = Math.min(6, Math.max(0, (frameHeight - badgeHeight) / 2));
+    const minLeft = frameLeft + padX;
+    const maxLeft = Math.max(minLeft, frameLeft + frameWidth - badgeWidth - padX);
+    const minBottom = frameBottom + padY;
+    const maxBottom = Math.max(minBottom, frameBottom + frameHeight - badgeHeight - padY);
+    return {
+      scaleX, scaleY, frameLeft, frameBottom, frameWidth, frameHeight,
+      badgeWidth, badgeHeight, minLeft, maxLeft, minBottom, maxBottom,
+      chipMax: Math.max(24, frameWidth - 24)
+    };
+  }
+
+  function positionPillBadge(video, container, badge) {
+    if (!video || !container || !badge || badge.classList.contains('qg-dragging')) return;
+    const bounds = getBadgeBounds(video, container, badge);
+    let chipLeft;
+    let chipBottom;
+    if (badgePosition) {
+      chipLeft = bounds.minLeft + badgePosition.x * (bounds.maxLeft - bounds.minLeft);
+      chipBottom = bounds.minBottom + badgePosition.y * (bounds.maxBottom - bounds.minBottom);
+    } else {
+      const clearance = SITE === 'youtube' ? 50 : SITE === 'tiktok' ? 86 : 64;
+      const bottom = Math.min(clearance, Math.max(8, bounds.frameHeight / 3));
+      chipLeft = bounds.frameLeft + 12;
+      chipBottom = bounds.frameBottom + bottom;
+    }
+    const posKey = badgePosition ? `${badgePosition.x},${badgePosition.y}` : 'default';
+    const layoutKey = `${Math.round(chipLeft)},${Math.round(chipBottom)},${Math.round(bounds.chipMax)},${posKey}`;
+    if (badge.__qgLayoutKey !== layoutKey) {
+      badge.__qgLayoutKey = layoutKey;
+      badge.style.setProperty('--qg-chip-left', `${chipLeft}px`);
+      badge.style.removeProperty('--qg-chip-right');
+      badge.style.setProperty('--qg-chip-bottom', `${chipBottom}px`);
+      badge.style.setProperty('--qg-chip-max', `${bounds.chipMax}px`);
+    }
+  }
+
+  function repositionBadges() {
+    for (const [video, state] of videos) {
+      if (video.isConnected && state.badge?.isConnected) {
+        positionPillBadge(video, state.badge.__qgContainer || getPlayerContainer(video), state.badge);
+      }
+    }
+  }
+
+  function saveBadgePosition(pos) {
+    badgePosition = QuotaGuard.normalizeBadgePosition(pos);
+    repositionBadges();
+    chrome.runtime.sendMessage({ type: 'qg-badge-position', position: badgePosition }).catch(() => {});
+  }
+
+  function attachBadgeDrag(badge) {
+    const DRAG_THRESHOLD = 4;
+    let activePointerId = null;
+
+    badge.addEventListener('mousedown', e => e.stopPropagation());
+    badge.addEventListener('dragstart', e => e.preventDefault());
+    badge.addEventListener('pointerdown', e => {
+      if (e.button !== 0 || activePointerId !== null) return;
+      e.stopPropagation();
+      badge.__qgSuppressClick = false;
+      clearTimeout(badge.__qgSuppressTimer);
+      const video = badge.__qgVideo;
+      const container = badge.__qgContainer || badge.parentElement;
+      if (!video || !container) return;
+
+      activePointerId = e.pointerId;
+      const pointerId = e.pointerId;
+      const startClientX = e.clientX;
+      const startClientY = e.clientY;
+      const parent = container.getBoundingClientRect();
+      const rect = badge.getBoundingClientRect();
+      const scaleX = (container.offsetWidth > 0 && parent.width > 0) ? (parent.width / container.offsetWidth) : 1;
+      const scaleY = (container.offsetHeight > 0 && parent.height > 0) ? (parent.height / container.offsetHeight) : 1;
+      const startLeft = (rect.left - parent.left) / scaleX;
+      const startBottom = (parent.bottom - rect.bottom) / scaleY;
+      let dragging = false;
+      let lastPos = null;
+
+      function onMove(ev) {
+        if (ev.pointerId !== pointerId) return;
+        if (!badge.isConnected) { finish(ev, false); return; }
+        const dx = ev.clientX - startClientX;
+        const dy = ev.clientY - startClientY;
+        if (!dragging) {
+          if (Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
+          dragging = true;
+          badge.classList.add('qg-dragging');
+          try { badge.setPointerCapture(pointerId); } catch (_) {}
+        }
+        ev.preventDefault();
+        ev.stopPropagation();
+        const bounds = getBadgeBounds(video, container, badge);
+        const nextLeft = clamp(startLeft + dx / bounds.scaleX, bounds.minLeft, bounds.maxLeft);
+        const nextBottom = clamp(startBottom - dy / bounds.scaleY, bounds.minBottom, bounds.maxBottom);
+        badge.__qgLayoutKey = '';
+        badge.style.setProperty('--qg-chip-left', `${nextLeft}px`);
+        badge.style.setProperty('--qg-chip-bottom', `${nextBottom}px`);
+        badge.style.setProperty('--qg-chip-max', `${bounds.chipMax}px`);
+        const spanX = bounds.maxLeft - bounds.minLeft;
+        const spanY = bounds.maxBottom - bounds.minBottom;
+        lastPos = {
+          x: spanX > 0 ? clamp((nextLeft - bounds.minLeft) / spanX, 0, 1) : 0,
+          y: spanY > 0 ? clamp((nextBottom - bounds.minBottom) / spanY, 0, 1) : 0
+        };
+      }
+
+      function finish(ev, commit) {
+        if (ev && ev.pointerId !== pointerId) return;
+        window.removeEventListener('pointermove', onMove, true);
+        window.removeEventListener('pointerup', onUp, true);
+        window.removeEventListener('pointercancel', onCancel, true);
+        activePointerId = null;
+        if (!dragging) return;
+        if (ev) {
+          ev.stopPropagation();
+          ev.preventDefault();
+        }
+        try { if (badge.hasPointerCapture?.(pointerId)) badge.releasePointerCapture(pointerId); } catch (_) {}
+        badge.classList.remove('qg-dragging');
+        badge.__qgSuppressClick = true;
+        badge.__qgSuppressTimer = setTimeout(() => { badge.__qgSuppressClick = false; }, 400);
+        if (commit && lastPos) saveBadgePosition(lastPos);
+        else positionPillBadge(video, container, badge);
+      }
+
+      const onUp = ev => finish(ev, true);
+      const onCancel = ev => finish(ev, false);
+      window.addEventListener('pointermove', onMove, { capture: true, passive: false });
+      window.addEventListener('pointerup', onUp, true);
+      window.addEventListener('pointercancel', onCancel, true);
+    });
+  }
+
   function showPillBadge(video, text, status = {}) {
     const container = getPlayerContainer(video);
     if (!container || !video.isConnected) return;
@@ -152,36 +305,24 @@
       size.hidden = true;
       badge.append(label, warning, size);
       if (SITE === 'tiktok') badge.classList.add('qg-tiktok');
-      badge.title = 'Change QuotaGuard quality (Alt+Q)';
+      badge.title = 'Click to change quality (Alt+Q) · Drag to move';
       badge.addEventListener('click', e => {
         e.stopPropagation();
         e.preventDefault();
+        if (badge.__qgSuppressClick) {
+          badge.__qgSuppressClick = false;
+          clearTimeout(badge.__qgSuppressTimer);
+          return;
+        }
         if (e.isTrusted) cycleQuality();
       });
+      attachBadgeDrag(badge);
       container.appendChild(badge);
     }
+    badge.__qgVideo = video;
+    badge.__qgContainer = container;
     const state = videos.get(video);
     if (state) state.badge = badge;
-
-    // A modal/container can be much wider than its portrait video. Anchor to
-    // the video itself, and account for transforms on the containing element.
-    const frame = video.getBoundingClientRect();
-    const parent = container.getBoundingClientRect();
-    const scaleX = (parent.width / container.offsetWidth) || 1;
-    const scaleY = (parent.height / container.offsetHeight) || 1;
-    const clearance = SITE === 'youtube' ? 50 : SITE === 'tiktok' ? 86 : 64;
-    const bottom = Math.min(clearance, Math.max(8, frame.height / scaleY / 3));
-    const chipLeft = Math.max(0, (frame.left - parent.left) / scaleX) + 12;
-    const chipBottom = Math.max(0, (parent.bottom - frame.bottom) / scaleY) + bottom;
-    const chipMax = Math.max(24, frame.width / scaleX - 24);
-    const layoutKey = `${Math.round(chipLeft)},${Math.round(chipBottom)},${Math.round(chipMax)}`;
-    if (badge.__qgLayoutKey !== layoutKey) {
-      badge.__qgLayoutKey = layoutKey;
-      badge.style.setProperty('--qg-chip-left', `${chipLeft}px`);
-      badge.style.removeProperty('--qg-chip-right');
-      badge.style.setProperty('--qg-chip-bottom', `${chipBottom}px`);
-      badge.style.setProperty('--qg-chip-max', `${chipMax}px`);
-    }
 
     const label = status.actualResolution ? `${status.actualResolution}p` : (text.match(/^(\d+p|SD|Audio)/)?.[1] || 'Quality');
     const qualityLabel = badge.querySelector('.qg-badge-quality');
@@ -198,6 +339,7 @@
     } else {
       badge.classList.remove('qg-pill-server-min');
     }
+    positionPillBadge(video, container, badge);
   }
 
   // --- Quick Keyboard Shortcut (Alt + Q) ---
@@ -338,6 +480,7 @@
   document.addEventListener('click', event => {
     if (!event.isTrusted) return;
     const target = event.target;
+    if (target?.closest?.('.qg-pill-badge')) return;
     let video = isVideoElement(target) ? target : null;
     if (!video && event.clientX && event.clientY) {
       try {
@@ -473,8 +616,8 @@
       showPillBadge(video, status.quality + (size ? ` · ${size}` : ''), status);
       const badge = videos.get(video)?.badge;
       if (badge) badge.title = status.state === 'above'
-        ? (status.mediaSize ? `${status.mediaSize.bytes.toLocaleString()} bytes. ${status.mediaSize.kind === 'total' ? 'Full media resource size reported by the server; not bytes downloaded.' : 'Cumulative audio/video bytes accepted by this player’s media buffers, including reused data; not total file size or network usage.'} Click to change quality (Alt+Q).` : 'The server has not provided a total size for this video. No estimate is shown. Click to change quality (Alt+Q).')
-        : 'Change QuotaGuard quality (Alt+Q)';
+        ? (status.mediaSize ? `${status.mediaSize.bytes.toLocaleString()} bytes. ${status.mediaSize.kind === 'total' ? 'Full media resource size reported by the server; not bytes downloaded.' : 'Cumulative audio/video bytes accepted by this player’s media buffers, including reused data; not total file size or network usage.'} Click to change quality (Alt+Q) · Drag to move.` : 'The server has not provided a total size for this video. No estimate is shown. Click to change quality (Alt+Q) · Drag to move.')
+        : 'Click to change quality (Alt+Q) · Drag to move';
     }
   }
 
@@ -558,14 +701,24 @@
       attributeFilter: ['autoplay', 'preload', 'src']
     });
     scan(document);
+    window.addEventListener('resize', repositionBadges);
+    document.addEventListener('fullscreenchange', repositionBadges);
     const timer=setInterval(sweep,750);
-    window.addEventListener('pagehide', () => {clearInterval(timer);coordinator?.cancel();observer.disconnect();io.disconnect();}, {once:true});
+    window.addEventListener('pagehide', () => {
+      clearInterval(timer);
+      window.removeEventListener('resize', repositionBadges);
+      document.removeEventListener('fullscreenchange', repositionBadges);
+      coordinator?.cancel();
+      observer.disconnect();
+      io.disconnect();
+    }, {once:true});
   }
 
   async function reloadSettings() {
     try {
-      const data = await chrome.storage.local.get(['settings','mediaTools']);
+      const data = await chrome.storage.local.get(['settings','mediaTools','badgePositions']);
       settings = QuotaGuard.normalize(data.settings,data.mediaTools)[SITE];
+      badgePosition = QuotaGuard.normalizeBadgePosition(data.badgePositions?.[SITE]);
       settingsLoaded = true;
     } catch (error) {
       console.warn('QuotaGuard: settings unavailable', error);
@@ -579,6 +732,10 @@
       settings = QuotaGuard.normalize(changes.settings.newValue)[SITE];
       document.documentElement?.removeAttribute('data-qg-quality-applied');
       refreshAll();
+    }
+    if (area === 'local' && changes.badgePositions) {
+      badgePosition = QuotaGuard.normalizeBadgePosition(changes.badgePositions.newValue?.[SITE]);
+      repositionBadges();
     }
   });
 
